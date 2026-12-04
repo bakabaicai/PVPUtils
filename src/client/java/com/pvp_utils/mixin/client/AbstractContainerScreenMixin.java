@@ -17,7 +17,7 @@ public abstract class AbstractContainerScreenMixin extends Screen {
     @Inject(method = "init", at = @At("TAIL"))
     private void addGlobalSettingsButton(CallbackInfo ci) {
         this.addRenderableWidget(Button.builder(Component.literal("PVPUtils"), (button) -> {
-            if (this.minecraft != null) this.minecraft.setScreen(new NewSettingsScreen(this));
+            if (this.minecraft != null) this.minecraft.setScreen(NewSettingsScreen.create(this));
         }).bounds(this.width - 82, 2, 80, 20).build());
     }
 }

@@ -339,12 +339,48 @@ public final class ChromaGraphics {
         x, y, width, height, strength);
     }
 
+    public static void drawBlurredBackdrop(Canvas canvas, Path clip,
+    float x, float y, float width, float height, float strength, float opacity) {
+        drawBlurredBackdrop(canvas, clip == null ? null : target -> target.clipPath(clip, true),
+                x, y, width, height, strength, Math.clamp(opacity, 0f, 1f));
+    }
+
+    public static void drawBlurredGuiBackdrop(Canvas canvas, RRect bounds, float strength, float opacity) {
+        if (backdropBlurFailed || canvas == null || canvas != activeCanvas || bounds == null
+                || context == null || surface == null || strength <= 0.01f || opacity <= 0.001f
+                || bounds.getWidth() <= 1f || bounds.getHeight() <= 1f) return;
+        SurfaceTarget target = surfaces.get(targetFramebuffer);
+        if (target == null) return;
+        Window window = Minecraft.getInstance().getWindow();
+        float guiWidth = window.getGuiScaledWidth();
+        float guiHeight = window.getGuiScaledHeight();
+        if (guiWidth <= 0f || guiHeight <= 0f) return;
+        try {
+            context.flushAndSubmit(surface);
+            try (Image snapshot = target.guiBackdrop().capture(context, targetFramebuffer, targetWidth, targetHeight)) {
+                ChromaBackdrop.draw(canvas, snapshot, destination -> destination.clipRRect(bounds, true),
+                        bounds.getLeft(), bounds.getTop(), bounds.getWidth(), bounds.getHeight(),
+                        guiWidth, guiHeight, strength, Math.clamp(opacity, 0f, 1f));
+            }
+            ChromaDiagnostics.resolved("gui-backdrop-draw", activeSource);
+        } catch (Throwable error) {
+            ChromaDiagnostics.warn("gui-backdrop-draw", activeSource,
+                    "could not blur composited GUI; pass=" + activePass + "; framebuffer=" + targetFramebuffer, error);
+        }
+    }
+
     private static void drawBlurredBackdrop(Canvas canvas,
     java.util.function.Consumer<Canvas> clipper,
     float x, float y, float width, float height,
     float strength) {
+        drawBlurredBackdrop(canvas, clipper, x, y, width, height, strength, 1f);
+    }
+
+    private static void drawBlurredBackdrop(Canvas canvas,
+    java.util.function.Consumer<Canvas> clipper,
+    float x, float y, float width, float height, float strength, float opacity) {
         if (backdropBlurFailed || strength <= 0.01F
-        || width <= 1.0F || height <= 1.0F || targetWidth <= 0 || targetHeight <= 0) {
+        || opacity <= 0.001f || width <= 1.0F || height <= 1.0F || targetWidth <= 0 || targetHeight <= 0) {
             return;
         }
         if (canvas == null || clipper == null || !Float.isFinite(x) || !Float.isFinite(y)
@@ -370,7 +406,7 @@ public final class ChromaGraphics {
 
         try {
             ChromaBackdrop.draw(canvas, frameBackdropSnapshot, clipper,
-            x, y, width, height, guiWidth, guiHeight, strength);
+            x, y, width, height, guiWidth, guiHeight, strength, opacity);
         } catch (Throwable throwable) {
             backdropBlurFailed = true;
             ChromaDiagnostics.warn("backdrop-draw", activeSource,
@@ -528,7 +564,7 @@ public final class ChromaGraphics {
                 backend.close();
                 throw error;
             }
-            target = new SurfaceTarget(width, height, samples, stencilBits, backend, created, new ChromaBackdrop());
+            target = new SurfaceTarget(width, height, samples, stencilBits, backend, created, new ChromaBackdrop(), new ChromaBackdrop());
             surfaces.put(framebuffer, target);
         }
         renderTarget = target.backend();
@@ -556,10 +592,11 @@ public final class ChromaGraphics {
     }
 
     private record SurfaceTarget(int width, int height, int samples, int stencilBits,
-    BackendRenderTarget backend, Surface surface, ChromaBackdrop backdrop) implements AutoCloseable {
+    BackendRenderTarget backend, Surface surface, ChromaBackdrop backdrop, ChromaBackdrop guiBackdrop) implements AutoCloseable {
         @Override
         public void close() {
             backdrop.close();
+            guiBackdrop.close();
             surface.close();
             backend.close();
         }

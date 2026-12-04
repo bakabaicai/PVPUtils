@@ -31,22 +31,27 @@ final class MinecraftTitleText {
     private final float padding;
     private final float scale;
     private final boolean obfuscated;
-    private long bakedAt;
+    private long bakedAt = -1L;
     private float left;
     private float top;
     private float right;
     private float bottom;
 
-    MinecraftTitleText(Component component, float size, boolean bold) {
+    MinecraftTitleText(Component component, float size) {
         this.font = Minecraft.getInstance().font;
         this.scale = size / 9f;
         this.padding = size * 2f;
         this.sequence = sink -> component.getVisualOrderText().accept((index, style, codePoint) ->
-                sink.accept(index, bold ? style.withBold(true) : style,
+                sink.accept(index, style,
                         codePoint == '\n' || codePoint == '\r' ? ' ' : codePoint));
         this.obfuscated = !this.sequence.accept((index, style, codePoint) -> !style.isObfuscated());
         this.width = this.font.width(this.sequence) * this.scale;
+    }
+
+    void prepare(long stamp) {
+        if (this.bakedAt >= 0L && (!this.obfuscated || this.bakedAt == stamp)) return;
         bake();
+        this.bakedAt = stamp;
     }
 
     private void bake() {
@@ -71,12 +76,7 @@ final class MinecraftTitleText {
                 && this.quads.stream().noneMatch(quad -> quad.texture().isClosed());
     }
 
-    void draw(Canvas canvas, float x, float y, float opacity, Paint effect, boolean gradient, Atlases atlases,
-              long stamp) {
-        if (this.obfuscated && this.bakedAt != stamp) {
-            this.bakedAt = stamp;
-            bake();
-        }
+    void draw(Canvas canvas, float x, float y, float opacity, Paint effect, boolean gradient, Atlases atlases) {
         Rect bounds = Rect.makeLTRB(x + this.left - this.padding, y + this.top - this.padding,
                 x + this.right + this.padding, y + this.bottom + this.padding);
         try (Paint layerPaint = effect.makeClone().setShader(null)

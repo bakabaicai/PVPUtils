@@ -31,11 +31,7 @@ import java.util.logging.Logger;
 
 public final class MusicPlaybackService {
     private static final int MAX_CACHED_SONGS = 15;
-
-    static {
-        Logger.getLogger("com.goxr3plus.streamplayer").setLevel(Level.WARNING);
-        Logger.getLogger("com.goxr3plus.streamplayer.stream").setLevel(Level.WARNING);
-    }
+    private static final Logger STREAM_PLAYER_LOGGER = createStreamPlayerLogger();
 
     public static final MusicPlaybackService INSTANCE = new MusicPlaybackService();
 
@@ -105,6 +101,13 @@ public final class MusicPlaybackService {
     private volatile int currentIndex;
     private volatile SourceDataLine visualizerLine;
     private volatile MusicPcmVisualizer.Snapshot visualizerSnapshot = MusicPcmVisualizer.EMPTY;
+
+    private static Logger createStreamPlayerLogger() {
+        Logger logger = Logger.getAnonymousLogger();
+        logger.setLevel(Level.OFF);
+        logger.setUseParentHandlers(false);
+        return logger;
+    }
 
     private MusicPlaybackService() {
         executor.scheduleAtFixedRate(this::updatePlayback, 0L, 20L, TimeUnit.MILLISECONDS);
@@ -205,7 +208,7 @@ public final class MusicPlaybackService {
     }
 
     private void prepareSong(Song song, File file, String url, long revision, boolean automatic) throws Exception {
-        StreamPlayer incoming = new StreamPlayer(Logger.getLogger("com.goxr3plus.streamplayer"), audioExecutor, eventExecutor);
+        StreamPlayer incoming = new StreamPlayer(STREAM_PLAYER_LOGGER, audioExecutor, eventExecutor);
         incoming.addStreamPlayerListener(new PlaybackListener(incoming));
         InputStream stream = null;
         BufferedSong buffer = null;
@@ -699,7 +702,7 @@ public final class MusicPlaybackService {
         PendingSeek seek = new PendingSeek(request, revision, previous, targetMs);
         pendingSeek = seek;
         downloads.execute(() -> {
-            StreamPlayer replacement = new StreamPlayer(Logger.getLogger("com.goxr3plus.streamplayer"), audioExecutor, eventExecutor);
+            StreamPlayer replacement = new StreamPlayer(STREAM_PLAYER_LOGGER, audioExecutor, eventExecutor);
             replacement.addStreamPlayerListener(new PlaybackListener(replacement));
             InputStream stream = null;
             try {

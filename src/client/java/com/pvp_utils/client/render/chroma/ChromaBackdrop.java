@@ -120,6 +120,12 @@ final class ChromaBackdrop implements AutoCloseable {
     static void draw(Canvas canvas, Image image, Consumer<Canvas> clipper,
                      float x, float y, float width, float height,
                      float guiWidth, float guiHeight, float strength) {
+        draw(canvas, image, clipper, x, y, width, height, guiWidth, guiHeight, strength, 1f);
+    }
+
+    static void draw(Canvas canvas, Image image, Consumer<Canvas> clipper,
+                     float x, float y, float width, float height,
+                     float guiWidth, float guiHeight, float strength, float opacity) {
         float scaleX = image.getWidth() / guiWidth;
         float scaleY = image.getHeight() / guiHeight;
         float padding = Math.max(2f, strength * 3f + 1f);
@@ -129,7 +135,7 @@ final class ChromaBackdrop implements AutoCloseable {
         int bottom = Math.min(image.getHeight(), (int) Math.ceil((y + height + padding) * scaleY));
         if (right <= left || bottom <= top) return;
         try (ImageFilter filter = ImageFilter.makeBlur(strength, strength, FilterTileMode.CLAMP);
-             Paint paint = new Paint().setAntiAlias(true).setImageFilter(filter)) {
+             Paint paint = new Paint().setAntiAlias(true).setImageFilter(filter).setAlphaf(opacity)) {
             int save = canvas.save();
             try {
                 clipper.accept(canvas);

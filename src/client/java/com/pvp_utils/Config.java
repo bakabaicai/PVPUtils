@@ -175,7 +175,10 @@ public class Config {
     public static String mcbiSkinModes = "";
     public static float itemPhysicsRotationSpeed = 1.0f;
     public static float skiaBlurStrength = 1.0f;
+    public static ClickGuiStyle clickGuiStyle = ClickGuiStyle.CLASSIC;
     public static boolean clickGuiPanelBlur = false;
+    public static boolean clickGuiDropdownBlur = true;
+    public static String clickGuiDropdownLayout = "";
     public static int clickGuiScale = 0;
     public static float clickGuiScrollSpeed = 1.0f;
     public static float clickGuiCardW = 740f;
@@ -440,6 +443,7 @@ public class Config {
     public enum ItemUseStatusMode { LITE, BLUR }
     public enum FreelookTriggerMode { HOLD, TOGGLE }
     public enum HudStyle { LITE, BLUR, MATERIAL }
+    public enum ClickGuiStyle { CLASSIC, DROPDOWN }
     public enum ArraylistStyle { LITE, NEW }
     public enum MainUIBackgroundMode { GLSL, IMAGE, VIDEO }
     public enum MainUIGlslMode { RANDOM, FIXED }
@@ -673,6 +677,8 @@ public class Config {
                 ? Math.clamp(betterTitleAnimationSpeed, 0.5f, 2f) : 1f;
         mainUIFrameLimit = Math.clamp(mainUIFrameLimit, 30, 240);
         if (uiTheme == null) uiTheme = UiTheme.LIGHT;
+        if (clickGuiStyle == null) clickGuiStyle = ClickGuiStyle.CLASSIC;
+        if (clickGuiDropdownLayout == null) clickGuiDropdownLayout = "";
         accentSpeed = Float.isFinite(accentSpeed) ? Math.clamp(accentSpeed, 0.1f, 3f) : 1f;
         for (Field field : configFields().values()) {
             if (field.getType() != com.pvp_utils.client.render.HudAppearance.class) continue;
@@ -710,6 +716,9 @@ public class Config {
         hitSoundMeleeFile = "";
         hitSoundRangedFile = "";
         potionStatusStyle = HudStyle.LITE;
+        clickGuiStyle = ClickGuiStyle.CLASSIC;
+        clickGuiDropdownBlur = true;
+        clickGuiDropdownLayout = "";
         clickGuiCardW = 740f;
         clickGuiCardH = 500f;
         clickGuiFlyoutW = 288f;
@@ -721,6 +730,10 @@ public class Config {
                 throw new IllegalStateException(e);
             }
         }
+    }
+
+    public static boolean isClickGuiPanelBlurEnabled() {
+        return clickGuiStyle == ClickGuiStyle.DROPDOWN ? clickGuiDropdownBlur : clickGuiPanelBlur;
     }
 
     public static int clampFakeFps(int value) {

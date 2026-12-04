@@ -103,6 +103,10 @@ public final class ModuleKeybindManager {
         return !captureId.isBlank();
     }
 
+    public static void cancelCapture() {
+        captureId = "";
+    }
+
     public static boolean isCapturing(String id) {
         return id != null && id.equals(captureId);
     }
@@ -181,7 +185,7 @@ public final class ModuleKeybindManager {
 
     private static void trigger(Minecraft client, String id) {
         if (ACTION_CLICK_GUI.equals(id)) {
-            client.setScreen(new NewSettingsScreen(null));
+            client.setScreen(NewSettingsScreen.create(null));
             return;
         }
         if (ACTION_OPEN_MUSIC.equals(id)) {

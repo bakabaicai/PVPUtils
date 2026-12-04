@@ -92,17 +92,17 @@ public final class BetterTitleRenderer {
         float scale = Config.betterTitleScale;
         refreshFont();
         this.frameStamp++;
-        for (Line line : titles) layout(line.text(), 38f * scale, true);
-        for (Line line : subtitles) layout(line.text(), 16f * scale, false);
+        List<PreparedLine> preparedTitles = prepareLines(titles, 38f * scale, true);
+        List<PreparedLine> preparedSubtitles = prepareLines(subtitles, 16f * scale, false);
         ChromaGraphics.submit("BetterTitle", canvas -> {
             float centerX = width * 0.5f;
             float centerY = height * 0.5f;
             try (MinecraftTitleText.Atlases atlases = new MinecraftTitleText.Atlases()) {
-                for (Line line : titles) {
+                for (PreparedLine line : preparedTitles) {
                     drawLine(canvas, line, centerX, centerY - 18f * scale,
                             width, height, 38f * scale, seconds, false, atlases);
                 }
-                for (Line line : subtitles) {
+                for (PreparedLine line : preparedSubtitles) {
                     drawLine(canvas, line, centerX, centerY + 38f * scale,
                             width, height, 16f * scale, seconds, true, atlases);
                 }
@@ -130,11 +130,21 @@ public final class BetterTitleRenderer {
         this.betterFont = Config.betterTitleBetterFont;
     }
 
-    private void drawLine(Canvas canvas, Line line, float x, float y, int screenWidth, float travel,
+    private List<PreparedLine> prepareLines(List<Line> lines, float size, boolean bold) {
+        List<PreparedLine> prepared = new ArrayList<>(lines.size());
+        for (Line line : lines) {
+            Layout layout = layout(line.text(), size, bold);
+            if (layout.nativeText() != null) layout.nativeText().prepare(this.frameStamp);
+            prepared.add(new PreparedLine(layout, line.pose()));
+        }
+        return List.copyOf(prepared);
+    }
+
+    private void drawLine(Canvas canvas, PreparedLine line, float x, float y, int screenWidth, float travel,
                           float size, float seconds, boolean secondary, MinecraftTitleText.Atlases atlases) {
         float alpha = line.pose().alpha();
         if (alpha <= 0.002f) return;
-        Layout layout = layout(line.text(), size, !secondary);
+        Layout layout = line.layout();
         if (layout.width() <= 0f) return;
         float fit = Math.min(1f, screenWidth * 0.82f / layout.width());
         Pose pose = line.pose();
@@ -165,15 +175,13 @@ public final class BetterTitleRenderer {
                     try (ImageFilter broad = ImageFilter.makeBlur(broadSigma, broadSigma, FilterTileMode.DECAL);
                          ImageFilter tight = ImageFilter.makeBlur(tightSigma, tightSigma, FilterTileMode.DECAL)) {
                         paint.setImageFilter(broad);
-                        layout.draw(canvas, left, top, alpha * 0.48f, paint, Config.betterTitleGradient, atlases,
-                                this.frameStamp);
+                        layout.draw(canvas, left, top, alpha * 0.48f, paint, Config.betterTitleGradient, atlases);
                         paint.setImageFilter(tight);
-                        layout.draw(canvas, left, top, alpha * 0.65f, paint, Config.betterTitleGradient, atlases,
-                                this.frameStamp);
+                        layout.draw(canvas, left, top, alpha * 0.65f, paint, Config.betterTitleGradient, atlases);
                         paint.setImageFilter(softened);
                     }
                 }
-                layout.draw(canvas, left, top, alpha, paint, Config.betterTitleGradient, atlases, this.frameStamp);
+                layout.draw(canvas, left, top, alpha, paint, Config.betterTitleGradient, atlases);
             }
         } finally {
             canvas.restoreToCount(save);
@@ -186,7 +194,7 @@ public final class BetterTitleRenderer {
         if (existing != null && (existing.nativeText() == null || existing.nativeText().isValid())) return existing;
         if (existing != null) existing.close();
         if (!Config.betterTitleBetterFont || obfuscated(component)) {
-            MinecraftTitleText text = new MinecraftTitleText(component, size, bold);
+            MinecraftTitleText text = new MinecraftTitleText(component, size);
             return cacheLayout(key, new Layout(List.of(), text.width(), size, text));
         }
         List<Run> runs = new ArrayList<>();
@@ -244,15 +252,16 @@ public final class BetterTitleRenderer {
 
     private record TextKey(Component text, float size, boolean bold) {}
     private record Line(Component text, Pose pose) {}
+    private record PreparedLine(Layout layout, Pose pose) {}
     private record Pose(float y, float angle, float scale, float alpha, float brightness, float blur) {}
     private record Run(ChromaDraw.PreparedText text, Style style) {}
     private record Departing(Component text, Pose from, float started, float duration, boolean rapid) {}
 
     private record Layout(List<Run> runs, float width, float size, MinecraftTitleText nativeText) implements AutoCloseable {
         void draw(Canvas canvas, float x, float top, float opacity, Paint paint, boolean gradient,
-                  MinecraftTitleText.Atlases atlases, long stamp) {
+                  MinecraftTitleText.Atlases atlases) {
             if (nativeText != null) {
-                nativeText.draw(canvas, x, top, opacity, paint, gradient, atlases, stamp);
+                nativeText.draw(canvas, x, top, opacity, paint, gradient, atlases);
                 return;
             }
             for (Run run : runs) {

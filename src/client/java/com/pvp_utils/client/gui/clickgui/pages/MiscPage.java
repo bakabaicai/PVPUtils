@@ -3,6 +3,7 @@ package com.pvp_utils.client.gui.clickgui.pages;
 import com.pvp_utils.Config;
 import com.pvp_utils.client.ModuleKeybindManager;
 import com.pvp_utils.client.communication.EncryptedChatManager;
+import com.pvp_utils.client.gui.clickgui.NewSettingsScreen;
 import com.pvp_utils.client.gui.clickgui.UiText;
 import com.pvp_utils.client.gui.clickgui.widget.*;
 
@@ -12,10 +13,31 @@ public class MiscPage extends BasePage {
 
     public MiscPage() {
         SettingModule clickGui = new SettingModule(UiText.t("ClickGUI 设置", "ClickGUI Settings"), "", null)
+                .standaloneSettingsPage()
                 .keybindAction(ModuleKeybindManager.ACTION_CLICK_GUI)
+                .addSub(UiText.t("界面样式", "GUI Style"), "",
+                        new SettingCycle(List.of(UiText.t("经典", "Classic"), UiText.t("下拉式", "Dropdown")),
+                                () -> Config.clickGuiStyle.ordinal(),
+                                value -> {
+                                    Config.clickGuiStyle = Config.ClickGuiStyle.values()[value];
+                                    Config.save();
+                                    if (net.minecraft.client.Minecraft.getInstance().screen instanceof NewSettingsScreen screen) screen.applyStyle();
+                                 }))
+                .addSubVisible(UiText.t("ClickGUI 快捷键", "ClickGUI Keybind"),
+                        UiText.t("点击右侧按钮并按下新快捷键", "Click the button and press a new key"),
+                        new SettingButton(
+                                () -> ModuleKeybindManager.isCapturing(ModuleKeybindManager.ACTION_CLICK_GUI)
+                                        ? UiText.t("等待按键…", "Press a key…")
+                                        : ModuleKeybindManager.keyName(ModuleKeybindManager.ACTION_CLICK_GUI),
+                                () -> ModuleKeybindManager.beginCapture(ModuleKeybindManager.ACTION_CLICK_GUI)),
+                        () -> Config.clickGuiStyle == Config.ClickGuiStyle.DROPDOWN)
                 .addSub(UiText.t("面板模糊", "Panel Blur"), "",
-                        new SettingToggle(() -> Config.clickGuiPanelBlur, value -> { Config.clickGuiPanelBlur = value; Config.save(); }))
-                .addSubChildWhen(() -> Config.clickGuiPanelBlur, UiText.t("背景不透明度", "Background Opacity"), "",
+                        new SettingToggle(Config::isClickGuiPanelBlurEnabled, value -> {
+                            if (Config.clickGuiStyle == Config.ClickGuiStyle.DROPDOWN) Config.clickGuiDropdownBlur = value;
+                            else Config.clickGuiPanelBlur = value;
+                            Config.save();
+                        }))
+                .addSubChildWhen(Config::isClickGuiPanelBlurEnabled, UiText.t("背景不透明度", "Background Opacity"), "",
                         new SettingSlider(0, 100, "%.0f%%", () -> (double) Config.clickGuiAppearance.backgroundOpacity * 100,
                                 value -> { Config.clickGuiAppearance.backgroundOpacity = value.floatValue() / 100f; Config.save(); }))
                 .addSub(UiText.t("滚动灵敏度", "Scroll Sensitivity"), "",

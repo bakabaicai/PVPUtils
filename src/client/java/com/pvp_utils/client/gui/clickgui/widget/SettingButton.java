@@ -32,17 +32,21 @@ public class SettingButton extends SettingWidget {
 
     @Override
     public void draw(Canvas canvas, float x, float y, float alpha) {
+        draw(canvas, x, y, getWidth(), alpha);
+    }
+
+    public void draw(Canvas canvas, float x, float y, float width, float alpha) {
         pressT += (0f - pressT) * 0.18f;
         int accent = ClickGuiThemeColors.current().accent;
         int bgColor = lerpColor(accent, 0x000000, pressT * 0.18f);
         bgPaint.setColor(withAlpha(bgColor, ClickGuiThemeColors.panelBackgroundAlpha(alpha)));
-        canvas.drawRRect(RRect.makeXYWH(x, y, getWidth(), getHeight(), 8f), bgPaint);
+        canvas.drawRRect(RRect.makeXYWH(x, y, width, getHeight(), 8f), bgPaint);
         String text = label.get();
         if (!text.equals(cachedText)) {
             cachedText = text;
             cachedTextWidth = ChromaDraw.textWidth(text, 11f);
         }
-        ChromaDraw.text(canvas, text, x + (getWidth() - cachedTextWidth) * 0.5f, y, getHeight(), withAlpha(0xFFFFFF, alpha), 11f);
+        ChromaDraw.text(canvas, text, x + (width - cachedTextWidth) * 0.5f, y, getHeight(), withAlpha(0xFFFFFF, alpha), 11f);
     }
 
     @Override
@@ -52,8 +56,12 @@ public class SettingButton extends SettingWidget {
 
     @Override
     public boolean onClick(float mx, float my, float x, float y, int button) {
+        return onClick(mx, my, x, y, getWidth(), button);
+    }
+
+    public boolean onClick(float mx, float my, float x, float y, float width, int button) {
         if (button != 0) return false;
-        if (mx < x || mx > x + getWidth() || my < y || my > y + getHeight()) return false;
+        if (mx < x || mx > x + width || my < y || my > y + getHeight()) return false;
         pressT = 1f;
         action.run();
         return true;

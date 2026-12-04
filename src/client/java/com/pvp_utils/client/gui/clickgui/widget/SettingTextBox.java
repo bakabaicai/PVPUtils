@@ -45,6 +45,12 @@ public class SettingTextBox extends SettingWidget {
 
     protected float getInputWidth() { return getWidth(); }
 
+    protected float getCornerRadius() { return 7f; }
+
+    protected float getTextInset() { return 9f; }
+
+    protected String getPlaceholderText() { return UiText.t("点击输入", "Click to type"); }
+
     @Override
     public void draw(Canvas canvas, float x, float y, float alpha) {
         boolean active = focused == this;
@@ -53,14 +59,14 @@ public class SettingTextBox extends SettingWidget {
         ClickGuiThemeColors tc = ClickGuiThemeColors.current();
         int background = lerpColor(tc.searchBackground, tc.searchFocusedBackground, focusAlpha);
         bgPaint.setColor(withAlpha(background, ClickGuiThemeColors.panelBackgroundAlpha(alpha)));
-        canvas.drawRRect(RRect.makeXYWH(x, y, getInputWidth(), getHeight(), 7f), bgPaint);
+        canvas.drawRRect(RRect.makeXYWH(x, y, getInputWidth(), getHeight(), getCornerRadius()), bgPaint);
 
         String text = getDisplayText();
         clampCursor(text);
         boolean empty = text.isEmpty();
-        String display = empty ? UiText.t("点击输入", "Click to type") : text;
-        float textX = x + 9f;
-        float textW = getInputWidth() - 18f;
+        String display = empty ? getPlaceholderText() : text;
+        float textX = x + getTextInset();
+        float textW = getInputWidth() - getTextInset() - 9f;
         float realTextW = ChromaDraw.textWidth(text, 10f);
         float cursorTextW = ChromaDraw.textWidth(text.substring(0, cursor), 10f);
         float targetOffset = active ? Math.max(0f, cursorTextW - textW + 3f) : 0f;
@@ -75,7 +81,9 @@ public class SettingTextBox extends SettingWidget {
                 float selectionX = textX + ChromaDraw.textWidth(text.substring(0, selectionStart), 10f) - textOffset;
                 float selectionW = ChromaDraw.textWidth(text.substring(selectionStart, selectionEnd), 10f);
                 selectionPaint.setColor(withAlpha(tc.accent, alpha * 0.72f));
-                canvas.drawRect(Rect.makeXYWH(selectionX, y + 4f, selectionW, 16f), selectionPaint);
+                float selectionHeight = Math.min(16f, getHeight());
+                canvas.drawRect(Rect.makeXYWH(selectionX, y + (getHeight() - selectionHeight) * 0.5f,
+                        selectionW, selectionHeight), selectionPaint);
             }
         }
         ChromaDraw.text(canvas, display, textX - (empty ? 0f : textOffset), y, getHeight(), withAlpha(empty ? tc.searchTextPlaceholder : tc.searchText, alpha), 10f);
@@ -83,13 +91,17 @@ public class SettingTextBox extends SettingWidget {
             float cursorPulse = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(cursorTime * 6f));
             float cursorX = textX + Math.min(textW - 1f, Math.max(0f, cursorTextW - textOffset));
             cursorPaint.setColor(withAlpha(tc.searchCursor, alpha * cursorPulse));
-            canvas.drawRect(Rect.makeXYWH(cursorX, y + 5f, 1f, 14f), cursorPaint);
+            float cursorHeight = Math.min(14f, getHeight());
+            canvas.drawRect(Rect.makeXYWH(cursorX, y + (getHeight() - cursorHeight) * 0.5f,
+                    1f, cursorHeight), cursorPaint);
         }
         canvas.restore();
 
         float linePulse = 0.3f + 0.7f * (0.5f + 0.5f * (float) Math.sin(cursorTime * 6f));
-        linePaint.setColor(withAlpha(tc.searchCursor, alpha * focusAlpha * linePulse));
-        canvas.drawRect(Rect.makeXYWH(x + 8f, y + getHeight() - 2f, getInputWidth() - 16f, 1f), linePaint);
+        if (getCornerRadius() < 12f) {
+            linePaint.setColor(withAlpha(tc.searchCursor, alpha * focusAlpha * linePulse));
+            canvas.drawRect(Rect.makeXYWH(x + 8f, y + getHeight() - 2f, getInputWidth() - 16f, 1f), linePaint);
+        }
     }
 
     @Override
@@ -110,14 +122,14 @@ public class SettingTextBox extends SettingWidget {
             return false;
         }
         focus(this);
-        moveCursorTo(cursorAt(getValue(), mx - (x + 9f) + textOffset), false);
+        moveCursorTo(cursorAt(getValue(), mx - (x + getTextInset()) + textOffset), false);
         return true;
     }
 
     @Override
     public boolean onDrag(float mx, float my, float x, float y) {
         if (focused != this) return false;
-        moveCursorTo(cursorAt(getValue(), mx - (x + 9f) + textOffset), true);
+        moveCursorTo(cursorAt(getValue(), mx - (x + getTextInset()) + textOffset), true);
         return true;
     }
 

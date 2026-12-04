@@ -72,7 +72,7 @@ public final class ClickGuiThemeColors {
     }
 
     public static float panelBackgroundAlpha(float alpha) {
-        return Config.clickGuiPanelBlur ? alpha * Config.clickGuiAppearance.backgroundOpacity : alpha;
+        return Config.isClickGuiPanelBlurEnabled() ? alpha * Config.clickGuiAppearance.backgroundOpacity : alpha;
     }
 
     private static int rgb(int color) {

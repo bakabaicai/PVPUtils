@@ -33,13 +33,15 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
+import java.text.BreakIterator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class NewSettingsScreen extends Screen implements ChromaScreen {
     private final Screen parent;
 
-    private final List<BasePage> pages;
+    protected final List<BasePage> pages;
     private final PageTransition<BasePage> pageTransition;
 
     private static final String[] TAB_ICONS = {"\uE903", "\uE901", "\uE026", "\uE121", "\uE900", "\uE3A9", "\uE87B"};
@@ -51,7 +53,9 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     private int hoveredTab = -1;
     private boolean closeHovered = false;
     private boolean resetHovered = false;
-    private boolean resetConfirm = false;
+    private boolean resetConfirmationOpen;
+    private boolean resetDialogKeyboardFocus;
+    private int resetDialogFocus;
     private boolean closing = false;
     private boolean searchFocused = false;
     private String searchText = "";
@@ -80,6 +84,8 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     private static final float SCREEN_MARGIN = 24f;
     private static final float FOOTER_H = 24f;
     private static final float DRAG_HANDLE_H = 56f;
+    private static final float HEADER_ACTION_SIZE = 28f;
+    private static final float HEADER_ACTION_GAP = 6f;
     private static final float FLYOUT_GAP = 12f;
     private static final float MIN_CARD_W = 560f;
     private static final float MIN_CARD_H = 380f;
@@ -120,10 +126,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     private final Paint searchBgPaint = new Paint().setAntiAlias(true);
     private final Paint searchLinePaint = new Paint().setAntiAlias(true);
     private final float resetIconWidth = ChromaDraw.iconWidth("\uE042", 13f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
-    private String cachedResetText = "";
-    private float cachedResetTextWidth = 0f;
-    private String cachedCloseText = "";
-    private float cachedCloseTextWidth = 0f;
+    private final float closeIconWidth = ChromaDraw.iconWidth("\uE5CD", 13f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
     private BasePage cachedScrollPage = null;
     private float cachedScrollContentH = Float.NaN;
     private float cachedContentTotalHeight = 0f;
@@ -145,6 +148,15 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         this.parent = parent;
         pages = createPages();
         pageTransition = new PageTransition<>(pages.get(selectedTab));
+    }
+
+    public static NewSettingsScreen create(Screen parent) {
+        return Config.clickGuiStyle == Config.ClickGuiStyle.DROPDOWN
+                ? new DropdownSettingsScreen(parent) : new NewSettingsScreen(parent);
+    }
+
+    public void applyStyle() {
+        if (minecraft != null && minecraft.screen == this) minecraft.setScreen(create(parent));
     }
 
     public static ArrayList<BasePage> createPages() {
@@ -179,15 +191,15 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         float cardX = (width - cardW) / 2f + cardOffsetX - panelShiftX;
         float cardY = (height - cardH) / 2f + cardOffsetY;
         float sidebarW = 190f;
-        float tabStartY = cardY + 110f;
+        float tabStartY = cardY + 74f;
         float tabH = 38f;
         float tabGap = 2f;
         float tabW = sidebarW - 24f;
-        float closeH = 34f;
-        float resetH = 34f;
-        float closeY = cardY + cardH - 48f;
-        float resetY = closeY - resetH - 8f;
-        float closeX = cardX + 12f;
+        float closeH = HEADER_ACTION_SIZE;
+        float resetH = HEADER_ACTION_SIZE;
+        float closeY = cardY + 18f;
+        float closeX = cardX + cardW - 18f - HEADER_ACTION_SIZE;
+        float resetX = closeX - HEADER_ACTION_GAP - HEADER_ACTION_SIZE;
         float contentX = cardX + sidebarW + 1f;
         float contentW = cardW - sidebarW - 1f;
         float contentY = cardY + 66f;
@@ -195,7 +207,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         return new float[]{
             cardX, cardY, cardW, cardH,
             sidebarW, tabStartY, tabH, tabGap, tabW,
-            closeX, closeY, closeH, resetY, resetH,
+            closeX, closeY, closeH, resetX, resetH,
             contentX, contentY, contentW, contentH
         };
     }
@@ -290,7 +302,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     }
 
     private void renderPanelBlur(Canvas canvas, RRect panel) {
-        if (!Config.clickGuiPanelBlur || minecraft == null) return;
+        if (!Config.isClickGuiPanelBlurEnabled() || minecraft == null) return;
         ChromaGraphics.drawBlurredBackdrop(canvas, panel, panel.getLeft(), panel.getTop(),
                 panel.getWidth(), panel.getHeight(), Math.max(0f, Math.min(2f, Config.skiaBlurStrength)) * 10.5f);
         try (Paint tint = new Paint().setAntiAlias(true).setColor(Config.skiaBlurTintColor())) {
@@ -299,7 +311,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     }
 
     private void renderExitingFlyoutBlur(Canvas canvas, RRect panel, float alpha) {
-        if (!Config.clickGuiPanelBlur || alpha <= 0.01f) return;
+        if (!Config.isClickGuiPanelBlurEnabled() || alpha <= 0.01f) return;
         if (alpha >= 0.999f) {
             renderPanelBlur(canvas, panel);
             return;
@@ -381,6 +393,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     @Override
     public void removed() {
         pendingFrame = false;
+        resetConfirmationOpen = false;
         pageTransition.reset(activePage());
         lastRenderMs = 0L;
         exitingFlyouts.clear();
@@ -434,7 +447,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         float cardX = l[0];
         float tabStartY = l[5], tabH = l[6], tabGap = l[7], tabW = l[8];
         float closeX = l[9], closeY = l[10], closeH = l[11];
-        float resetY = l[12], resetH = l[13];
+        float resetX = l[12], resetH = l[13];
 
         int hovered = -1;
         for (int i = 0; i < TAB_KEYS_ZH.length; i++) {
@@ -445,8 +458,8 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
             }
         }
 
-        boolean close = mx >= closeX && mx <= closeX + tabW && my >= closeY && my <= closeY + closeH;
-        boolean reset = mx >= closeX && mx <= closeX + tabW && my >= resetY && my <= resetY + resetH;
+        boolean close = mx >= closeX && mx <= closeX + closeH && my >= closeY && my <= closeY + closeH;
+        boolean reset = mx >= resetX && mx <= resetX + resetH && my >= closeY && my <= closeY + resetH;
 
         int signature = hovered + 2;
         if (close) signature |= 1 << 8;
@@ -522,6 +535,12 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         float cardRadius = 16f / animationScale;
         float layoutMouseX = toLayoutX(mouseX, width, visualScale);
         float layoutMouseY = toLayoutY(mouseY, height, visualScale);
+        float dialogMouseX = layoutMouseX;
+        float dialogMouseY = layoutMouseY;
+        if (resetConfirmationOpen) {
+            layoutMouseX = Float.NEGATIVE_INFINITY;
+            layoutMouseY = Float.NEGATIVE_INFINITY;
+        }
         int layoutWidth = layoutWidth();
         int layoutHeight = layoutHeight();
         float[] l = layout(layoutWidth, layoutHeight);
@@ -530,10 +549,10 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         contentScrollOffset = lerp(contentScrollOffset, targetScrollOffset, dt * 18f);
         float cardX = l[0], cardY = l[1], cardW = l[2], cardH = l[3];
         float sidebarW = l[4], tabStartY = l[5], tabH = l[6], tabGap = l[7], tabW = l[8];
-        float closeX = l[9], closeY = l[10], closeH = l[11], resetY = l[12], resetH = l[13];
+        float closeX = l[9], closeY = l[10], closeH = l[11], resetX = l[12], resetH = l[13];
         float contentX = l[14], contentY = l[15], contentW = l[16], contentH = l[17];
         updateFlyoutSources(currentPage, l);
-        float searchX = cardX + 18f, searchY = cardY + 66f, searchW = sidebarW - 36f, searchH = 28f;
+        float searchX = contentX + 18f, searchY = cardY + 18f, searchW = sidebarW - 36f, searchH = 28f;
 
         hoveredTab = -1;
         closeHovered = false;
@@ -543,9 +562,9 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
             if (layoutMouseX >= cardX + 12f && layoutMouseX <= cardX + 12f + tabW && layoutMouseY >= ty && layoutMouseY <= ty + tabH)
             hoveredTab = i;
         }
-        if (layoutMouseX >= closeX && layoutMouseX <= closeX + tabW && layoutMouseY >= closeY && layoutMouseY <= closeY + closeH)
+        if (layoutMouseX >= closeX && layoutMouseX <= closeX + closeH && layoutMouseY >= closeY && layoutMouseY <= closeY + closeH)
         closeHovered = true;
-        if (layoutMouseX >= closeX && layoutMouseX <= closeX + tabW && layoutMouseY >= resetY && layoutMouseY <= resetY + resetH)
+        if (layoutMouseX >= resetX && layoutMouseX <= resetX + resetH && layoutMouseY >= closeY && layoutMouseY <= closeY + resetH)
         resetHovered = true;
 
         for (int i = 0; i < TAB_KEYS_ZH.length; i++) {
@@ -664,26 +683,14 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         int resetBgColor = lerpColor(tc.buttonBackground, tc.dangerHoverBackground, resetHoverAlpha);
         int resetTextColor = lerpColor(tc.buttonText, tc.dangerHoverText, resetHoverAlpha);
         resetBgPaint.setColor(withAlpha(resetBgColor, ClickGuiThemeColors.panelBackgroundAlpha(alpha)));
-        canvas.drawRRect(RRect.makeXYWH(closeX, resetY, tabW, resetH, 8f), resetBgPaint);
-        String resetText = resetConfirm ? UiText.t("再次点击以确认", "Click Again to Confirm") : UiText.t("重置所有设置", "Reset All Settings");
-        String resetIcon = "\uE042";
-        if (!resetText.equals(cachedResetText)) {
-            cachedResetText = resetText;
-            cachedResetTextWidth = ChromaDraw.textWidth(resetText, 12f);
-        }
-        float resetTotalW = resetIconWidth + 6f + cachedResetTextWidth;
-        float resetStartX = closeX + (tabW - resetTotalW) / 2f;
-        ChromaDraw.icon(canvas, resetIcon, resetStartX, resetY, resetH, withAlpha(resetTextColor, alpha), 13f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
-        ChromaDraw.text(canvas, resetText, resetStartX + resetIconWidth + 6f, resetY, resetH, withAlpha(resetTextColor, alpha), 12f);
+        canvas.drawRRect(RRect.makeXYWH(resetX, closeY, resetH, resetH, 7f), resetBgPaint);
+        ChromaDraw.icon(canvas, "\uE042", resetX + (resetH - resetIconWidth) / 2f, closeY, resetH,
+                withAlpha(resetTextColor, alpha), 13f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
 
         closeBgPaint.setColor(withAlpha(closeBgColor, ClickGuiThemeColors.panelBackgroundAlpha(alpha)));
-        canvas.drawRRect(RRect.makeXYWH(closeX, closeY, tabW, closeH, 8f), closeBgPaint);
-        String closeText = UiText.t("× 关闭", "× Close");
-        if (!closeText.equals(cachedCloseText)) {
-            cachedCloseText = closeText;
-            cachedCloseTextWidth = ChromaDraw.textWidth(closeText, 12f);
-        }
-        ChromaDraw.text(canvas, closeText, closeX + (tabW - cachedCloseTextWidth) / 2f, closeY, closeH, withAlpha(closeTextColor, alpha), 12f);
+        canvas.drawRRect(RRect.makeXYWH(closeX, closeY, closeH, closeH, 7f), closeBgPaint);
+        ChromaDraw.icon(canvas, "\uE5CD", closeX + (closeH - closeIconWidth) / 2f, closeY, closeH,
+                withAlpha(closeTextColor, alpha), 13f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
 
         float pageAlpha = alpha * pageTransition.opacity();
         float pageOffset = pageTransition.offsetX();
@@ -730,6 +737,10 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
             if (module.getFlyoutProgress() > 0.01f) {
                 module.draw(canvas, g[0], g[1], g[2], g[3], panelShiftX, alpha, layoutMouseX, layoutMouseY);
             }
+        }
+
+        if (resetConfirmationOpen) {
+            drawResetConfirmation(canvas, l, dialogMouseX, dialogMouseY, alpha, tc);
         }
 
         canvas.restore();
@@ -941,6 +952,136 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         applySearch();
     }
 
+    private void confirmResetSettings() {
+        if (resetConfirmationOpen) return;
+        setSearchFocused(false);
+        SettingTextBox.clearFocus();
+        draggingWindow = false;
+        draggingInContent = false;
+        draggingScrollbar = false;
+        resizeMode = 0;
+        pageTransition.displayed().releaseDrag();
+        activePage().releaseDrag();
+        resetDialogFocus = 0;
+        resetDialogKeyboardFocus = true;
+        resetConfirmationOpen = true;
+        invalidateScrollLayout();
+    }
+
+    private void finishResetConfirmation(boolean confirmed) {
+        resetConfirmationOpen = false;
+        if (confirmed) {
+            ResetManager.resetAll();
+            rebuildCurrentPage();
+        }
+        invalidateScrollLayout();
+    }
+
+    private ResetDialogLayout resetDialogLayout(float[] geometry) {
+        float width = Math.min(360f, geometry[2] - 48f);
+        List<String> message = wrapResetDialogText(
+                UiText.t("确定将所有设置恢复为默认值吗？", "Restore all settings to their defaults?"), width - 40f, 11f);
+        List<String> note = wrapResetDialogText(
+                UiText.t("模块按键绑定也会清除，此操作无法撤销。", "Module keybinds will also be cleared. This cannot be undone."), width - 40f, 10f);
+        float height = 138f + message.size() * 16f + note.size() * 15f;
+        return new ResetDialogLayout(geometry[0] + (geometry[2] - width) * 0.5f,
+                geometry[1] + (geometry[3] - height) * 0.5f, width, height, message, note);
+    }
+
+    private static List<String> wrapResetDialogText(String text, float width, float size) {
+        List<String> lines = new ArrayList<>();
+        BreakIterator iterator = BreakIterator.getLineInstance(Locale.ROOT);
+        iterator.setText(text);
+        StringBuilder line = new StringBuilder();
+        for (int start = iterator.first(), end = iterator.next(); end != BreakIterator.DONE; start = end, end = iterator.next()) {
+            String segment = text.substring(start, end);
+            if (!line.isEmpty() && ChromaDraw.textWidth(line + segment, size) > width) {
+                lines.add(line.toString().stripTrailing());
+                line.setLength(0);
+                segment = segment.stripLeading();
+            }
+            for (int offset = 0; offset < segment.length();) {
+                int codePoint = segment.codePointAt(offset);
+                String character = new String(Character.toChars(codePoint));
+                if (!line.isEmpty() && ChromaDraw.textWidth(line + character, size) > width) {
+                    lines.add(line.toString().stripTrailing());
+                    line.setLength(0);
+                }
+                line.append(character);
+                offset += Character.charCount(codePoint);
+            }
+        }
+        if (!line.isEmpty()) lines.add(line.toString().stripTrailing());
+        return lines;
+    }
+
+    private void drawResetConfirmation(Canvas canvas, float[] geometry, float mx, float my, float alpha, ClickGuiThemeColors tc) {
+        ResetDialogLayout dialog = resetDialogLayout(geometry);
+        ChromaDraw.rounded(canvas, geometry[0], geometry[1], geometry[2], geometry[3], 16f,
+                withAlpha(tc.window, alpha * 0.22f));
+        if (Config.clickGuiAppearance.shadow) {
+            ChromaShadow.drawRounded(canvas, dialog.x(), dialog.y(), dialog.width(), dialog.height(), 12f,
+                    Config.clickGuiAppearance.shadowStrength * alpha, 0xA0000000);
+        }
+        ChromaDraw.rounded(canvas, dialog.x(), dialog.y(), dialog.width(), dialog.height(), 12f, withAlpha(tc.window, alpha));
+        ChromaDraw.outline(canvas, dialog.x(), dialog.y(), dialog.width(), dialog.height(), 12f, 0.8f, withAlpha(tc.border, alpha));
+        ChromaDraw.text(canvas, UiText.t("重置所有设置", "Reset All Settings"), dialog.x() + 20f, dialog.y() + 18f,
+                24f, withAlpha(tc.primaryText, alpha), 15f);
+        float textY = dialog.y() + 54f;
+        for (String line : dialog.message()) {
+            ChromaDraw.text(canvas, line, dialog.x() + 20f, textY, 16f, withAlpha(tc.primaryText, alpha), 11f);
+            textY += 16f;
+        }
+        textY += 8f;
+        for (String line : dialog.note()) {
+            ChromaDraw.text(canvas, line, dialog.x() + 20f, textY, 15f, withAlpha(tc.secondaryText, alpha), 10f);
+            textY += 15f;
+        }
+        ChromaDraw.fill(canvas, dialog.x() + 20f, dialog.y() + dialog.height() - 62f, dialog.width() - 40f, 0.8f,
+                withAlpha(tc.border, alpha));
+        int hovered = dialog.hit(mx, my);
+        for (int i = 0; i < 2; i++) {
+            float x = dialog.buttonX(i);
+            int background = i == 1 ? tc.indicator : tc.buttonBackground;
+            if (hovered == i) background = lerpColor(background, tc.accent, 0.16f);
+            ChromaDraw.rounded(canvas, x, dialog.buttonY(), 82f, 30f, 7f, withAlpha(background, alpha));
+            if (resetDialogKeyboardFocus && resetDialogFocus == i) {
+                ChromaDraw.outline(canvas, x - 2f, dialog.buttonY() - 2f, 86f, 34f, 9f, 1f, withAlpha(tc.accent, alpha));
+            }
+            String label = i == 0 ? UiText.t("取消", "Cancel") : UiText.t("重置", "Reset");
+            ChromaDraw.text(canvas, label, x + (82f - ChromaDraw.textWidth(label, 11f)) * 0.5f, dialog.buttonY(), 30f,
+                    withAlpha(tc.primaryText, alpha), 11f);
+        }
+        float closeX = dialog.x() + dialog.width() - 40f;
+        float closeY = dialog.y() + 16f;
+        if (hovered == 2 || resetDialogKeyboardFocus && resetDialogFocus == 2) {
+            ChromaDraw.rounded(canvas, closeX, closeY, 24f, 24f, 6f, withAlpha(tc.hoverBackground, alpha));
+        }
+        if (resetDialogKeyboardFocus && resetDialogFocus == 2) {
+            ChromaDraw.outline(canvas, closeX, closeY, 24f, 24f, 6f, 1f, withAlpha(tc.accent, alpha));
+        }
+        ChromaDraw.icon(canvas, "\uE5CD", closeX + (24f - closeIconWidth) * 0.5f, closeY, 24f,
+                withAlpha(tc.secondaryText, alpha), 13f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
+    }
+
+    private record ResetDialogLayout(float x, float y, float width, float height, List<String> message, List<String> note) {
+        float buttonX(int index) {
+            return x + width - 20f - 82f - (1 - index) * 90f;
+        }
+
+        float buttonY() {
+            return y + height - 48f;
+        }
+
+        int hit(float mx, float my) {
+            if (mx >= x + width - 40f && mx <= x + width - 16f && my >= y + 16f && my <= y + 40f) return 2;
+            for (int i = 0; i < 2; i++) {
+                if (mx >= buttonX(i) && mx <= buttonX(i) + 82f && my >= buttonY() && my <= buttonY() + 30f) return i;
+            }
+            return -1;
+        }
+    }
+
     private void setSearchFocused(boolean focused) {
         if (searchFocused == focused) {
             return;
@@ -1001,6 +1142,14 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (resetConfirmationOpen) {
+            resetDialogKeyboardFocus = true;
+            if (event.isEscape()) finishResetConfirmation(false);
+            else if (event.isCycleFocus()) resetDialogFocus = Math.floorMod(resetDialogFocus + (event.hasShiftDown() ? -1 : 1), 3);
+            else if (event.isLeft() || event.isRight()) resetDialogFocus = event.isLeft() ? 0 : 1;
+            else if (event.isSelection()) finishResetConfirmation(resetDialogFocus == 1);
+            return true;
+        }
         if (ModuleKeybindManager.captureKey(event.key())) {
             invalidateScrollLayout();
             return true;
@@ -1029,6 +1178,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
+        if (resetConfirmationOpen) return true;
         if (SettingTextBox.charTyped(event)) {
             invalidateScrollLayout();
             return true;
@@ -1062,6 +1212,10 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     }
 
     @Override public void onClose() {
+        if (resetConfirmationOpen) {
+            finishResetConfirmation(false);
+            return;
+        }
         SettingTextBox.clearFocus();
         clearSearch();
         closing = true;
@@ -1069,6 +1223,10 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
     @Override
     public void mouseMoved(double mouseX, double mouseY) {
+        if (resetConfirmationOpen) {
+            resetDialogKeyboardFocus = false;
+            return;
+        }
         int hoverSignature = computeHoverSignature(mouseX, mouseY);
         if (hoverSignature != lastHoverSignature) {
             lastHoverSignature = hoverSignature;
@@ -1079,6 +1237,15 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean consumed) {
         if (closing) return false;
+        if (resetConfirmationOpen) {
+            float visualScale = getVisualScale(this.width, this.height);
+            float mx = toLayoutX(event.x(), this.width, visualScale);
+            float my = toLayoutY(event.y(), this.height, visualScale);
+            int hit = resetDialogLayout(layout(layoutWidth(), layoutHeight())).hit(mx, my);
+            resetDialogKeyboardFocus = false;
+            if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT && hit >= 0) finishResetConfirmation(hit == 1);
+            return true;
+        }
         int button = event.button();
         if (ModuleKeybindManager.captureMouseButton(button)) {
             draggingInContent = false;
@@ -1097,13 +1264,14 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
         float cardX = l[0];
         float sidebarW = l[4], tabStartY = l[5], tabH = l[6], tabGap = l[7], tabW = l[8];
         float closeX = l[9], closeY = l[10], closeH = l[11];
-        float resetY = l[12], resetH = l[13];
+        float resetX = l[12], resetH = l[13];
         float contentX = l[14], contentY = l[15], contentW = l[16], contentH = l[17];
-        float searchX = cardX + 18f, searchY = l[1] + 66f, searchW = sidebarW - 36f, searchH = 28f;
+        float searchX = contentX + 18f, searchY = l[1] + 18f, searchW = sidebarW - 36f, searchH = 28f;
         BasePage page = activePage();
 
         if (button == 0 && openProgress > 0.99f) {
             float[] g = flyoutModule != null && flyoutModule.isFlyoutOpen() && flyoutModule.getFlyoutProgress() > 0.5f ? flyoutGeometry(cardX, l[1], l[2], l[3]) : null;
+            if (g != null) g = flyoutModule.flyoutMorphRect(g[0], g[1], g[2], g[3], panelShiftX);
             if (g != null && mx >= g[0] + g[2] - 10f && mx <= g[0] + g[2] + 8f && my >= g[1] + g[3] - 10f && my <= g[1] + g[3] + 8f) {
                 resizeMode = 3;
                 resizeScale = visualScale;
@@ -1125,11 +1293,32 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
         if (pageTransition.isInteractive() && button == 0 && flyoutModule != null && flyoutModule.isFlyoutOpen() && flyoutModule.getFlyoutProgress() >= 0.5f) {
             float[] g = flyoutGeometry(cardX, l[1], l[2], l[3]);
-            if (mx >= g[0] && mx <= g[0] + g[2] && my >= g[1] && my <= g[1] + g[3]) {
-                flyoutModule.flyoutClick(mx, my, g[0], g[1], g[2], g[3], button);
+            float[] rect = flyoutModule.flyoutMorphRect(g[0], g[1], g[2], g[3], panelShiftX);
+            if (mx >= rect[0] && mx <= rect[0] + rect[2] && my >= rect[1] && my <= rect[1] + rect[3]) {
+                flyoutModule.flyoutClick(mx, my, g[0], g[1], g[2], g[3], button, panelShiftX);
                 invalidateScrollLayout();
                 return true;
             }
+        }
+
+        if (button == 0 && mx >= closeX && mx <= closeX + closeH && my >= closeY && my <= closeY + closeH) {
+            onClose();
+            invalidateScrollLayout();
+            return true;
+        }
+
+        if (button == 0 && mx >= resetX && mx <= resetX + resetH && my >= closeY && my <= closeY + resetH) {
+            confirmResetSettings();
+            return true;
+        }
+
+        if (button == 0 && mx >= searchX && mx <= searchX + searchW && my >= searchY && my <= searchY + searchH) {
+            closeFlyout();
+            SettingTextBox.clearFocus();
+            setSearchFocused(true);
+            searchCursorTime = 0f;
+            invalidateScrollLayout();
+            return true;
         }
 
         if (button == 0 && openProgress > 0.99f
@@ -1143,14 +1332,6 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
             return true;
         }
 
-        if (button == 0 && mx >= searchX && mx <= searchX + searchW && my >= searchY && my <= searchY + searchH) {
-            closeFlyout();
-            SettingTextBox.clearFocus();
-            setSearchFocused(true);
-            searchCursorTime = 0f;
-            invalidateScrollLayout();
-            return true;
-        }
         setSearchFocused(false);
         SettingTextBox.clearFocus();
 
@@ -1164,26 +1345,6 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
                 return true;
             }
         }
-
-        if (button == 0 && mx >= closeX && mx <= closeX + tabW && my >= closeY && my <= closeY + closeH) {
-            closing = true;
-            invalidateScrollLayout();
-            return true;
-        }
-
-        if (button == 0 && mx >= closeX && mx <= closeX + tabW && my >= resetY && my <= resetY + resetH) {
-            if (resetConfirm) {
-                ResetManager.resetAll();
-                resetConfirm = false;
-                rebuildCurrentPage();
-            } else {
-                resetConfirm = true;
-            }
-            invalidateScrollLayout();
-            return true;
-        }
-
-        resetConfirm = false;
 
         if (mx >= contentX && mx <= contentX + contentW && my >= contentY && my <= contentY + contentH) {
             if (!pageTransition.isInteractive()) return true;
@@ -1219,6 +1380,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (resetConfirmationOpen) return true;
         if (resizeMode != 0) {
             float scale = Math.max(0.01f, resizeScale);
             float deltaX = (float) (event.x() - resizeStartMouseX) / scale;
@@ -1258,7 +1420,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
             float my = toLayoutY(event.y(), this.height, visualScale);
             float[] l = layout(layoutWidth(), layoutHeight());
             float[] g = flyoutGeometry(l[0], l[1], l[2], l[3]);
-            flyoutModule.flyoutDrag(mx, my, g[0], g[1], g[2], g[3]);
+            flyoutModule.flyoutDrag(mx, my, g[0], g[1], g[2], g[3], panelShiftX);
         }
         if (draggingInContent) {
             float visualScale = getVisualScale(this.width, this.height);
@@ -1276,6 +1438,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        if (resetConfirmationOpen) return true;
         draggingWindow = false;
         if (resizeMode != 0) {
             Config.clickGuiCardW = cardW;
@@ -1296,6 +1459,7 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double hScroll, double vScroll) {
+        if (resetConfirmationOpen) return true;
         if (!pageTransition.isInteractive()) return false;
         float visualScale = getVisualScale(this.width, this.height);
         float layoutMx = toLayoutX(mx, this.width, visualScale);
@@ -1305,7 +1469,9 @@ public class NewSettingsScreen extends Screen implements ChromaScreen {
 
         if (flyoutModule != null && flyoutModule.isFlyoutOpen() && flyoutModule.getFlyoutProgress() > 0.01f) {
             float[] g = flyoutGeometry(l[0], l[1], l[2], l[3]);
-            if (layoutMx >= g[0] && layoutMx <= g[0] + g[2] && layoutMy >= g[1] && layoutMy <= g[1] + g[3]) {
+            float[] rect = flyoutModule.flyoutMorphRect(g[0], g[1], g[2], g[3], panelShiftX);
+            if (layoutMx >= rect[0] && layoutMx <= rect[0] + rect[2]
+                    && layoutMy >= rect[1] && layoutMy <= rect[1] + rect[3]) {
                 flyoutModule.scrollFlyout((float)(-vScroll * 16f * Math.max(0.2f, Config.clickGuiScrollSpeed)));
                 return true;
             }

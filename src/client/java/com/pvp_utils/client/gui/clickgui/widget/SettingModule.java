@@ -25,6 +25,7 @@ import java.util.function.BooleanSupplier;
 public class SettingModule {
     public static final float MODULE_H = 42f;
     public static final float FLYOUT_W = 288f;
+    public static final float DROPDOWN_HEADER_H = 27f;
 
     public final String title;
     public final String subtitle;
@@ -32,6 +33,7 @@ public class SettingModule {
 
     private static final float TILE_GAP = 6f;
     public static final float TILE_H = MODULE_H - TILE_GAP;
+    private static final float DROPDOWN_KEYBIND_SCALE = 0.82f;
     private static final float SUB_H = 44f;
     private static final float PAD_X = 16f;
     private static final float WIDGET_PAD = 12f;
@@ -54,6 +56,7 @@ public class SettingModule {
     private String bindingId = "";
     private String keybindActionId = "";
     private boolean flyoutOpen;
+    private boolean standaloneSettingsPage;
     private float flyoutProgress;
     private float flyoutScroll;
     private float flyoutScrollTarget;
@@ -70,6 +73,7 @@ public class SettingModule {
     private String cachedTitleSource = "";
     private String cachedTitleRender = "";
     private float cachedTitleMaxWidth = -1f;
+    private float cachedTitleSize = -1f;
     private long cachedTitleRevision = -1;
     private final Paint modulePaint = new Paint().setAntiAlias(true);
     private final Paint subPaint = new Paint().setAntiAlias(true);
@@ -338,6 +342,15 @@ public class SettingModule {
         return hasVisibleSubEntries();
     }
 
+    public SettingModule standaloneSettingsPage() {
+        standaloneSettingsPage = true;
+        return this;
+    }
+
+    public boolean opensStandaloneSettingsPage() {
+        return standaloneSettingsPage;
+    }
+
     private boolean isEnabled() {
         return mainWidget instanceof SettingToggle toggle && toggle.isOn();
     }
@@ -386,6 +399,14 @@ public class SettingModule {
     }
 
     public void update(float dt) {
+        update(dt, true);
+    }
+
+    public void updateDropdown(float dt) {
+        update(dt, false);
+    }
+
+    private void update(float dt, boolean updateSubEntries) {
         float flyoutStep = dt / (flyoutOpen ? FLYOUT_ANIM_SECONDS : FLYOUT_CLOSE_SECONDS);
         flyoutProgress += flyoutOpen ? flyoutStep : -flyoutStep;
         if (flyoutProgress < 0f) flyoutProgress = 0f;
@@ -394,6 +415,7 @@ public class SettingModule {
         if (Math.abs(flyoutScrollTarget - flyoutScroll) < 0.5f) flyoutScroll = flyoutScrollTarget;
         if (isKeybindable()) keybindWidth += (targetKeybindWidth() - keybindWidth) * Math.min(1f, dt * 15f);
         if (mainWidget != null) mainWidget.update(dt);
+        if (!updateSubEntries) return;
         for (SubEntry sub : subEntries) {
             if (!sub.isVisible()) continue;
             sub.childProgress += ((!sub.group || sub.expanded ? 1f : 0f) - sub.childProgress) * Math.min(1f, dt * 14f);
@@ -442,11 +464,15 @@ public class SettingModule {
     }
 
     private void drawKeybind(Canvas canvas, float widgetX, float widgetY, float alpha, float mouseX, float mouseY) {
+        drawKeybindAt(canvas, widgetX - 8f - keybindWidth, widgetY, keybindWidth, KEYBIND_H,
+                9f, 12f, alpha, mouseX, mouseY);
+    }
+
+    private void drawKeybindAt(Canvas canvas, float x, float y, float width, float height,
+                               float textSize, float iconSize, float alpha, float mouseX, float mouseY) {
         String id = keybindId();
         if (!isKeybindable() || id.isBlank()) return;
-        float x = widgetX - 8f - keybindWidth;
-        float y = widgetY;
-        boolean hovered = mouseX >= x && mouseX <= x + keybindWidth && mouseY >= y && mouseY <= y + KEYBIND_H;
+        boolean hovered = mouseX >= x && mouseX <= x + width && mouseY >= y && mouseY <= y + height;
         boolean bound = ModuleKeybindManager.hasBinding(id);
         boolean capturing = ModuleKeybindManager.isCapturing(id);
         keybindHover += ((hovered ? 1f : 0f) - keybindHover) * 0.2f;
@@ -458,16 +484,16 @@ public class SettingModule {
         int hoverColor = lerpColor(baseGray, hoverGray, keybindHover);
         float buttonAlpha = alpha * (0.34f + keybindHover * 0.18f + keybindRed * 0.32f);
         keybindPaint.setColor(withAlpha(lerpColor(hoverColor, unbindRed, keybindRed), buttonAlpha));
-        canvas.drawRRect(RRect.makeXYWH(x, y, keybindWidth, KEYBIND_H, 5f), keybindPaint);
+        canvas.drawRRect(RRect.makeXYWH(x, y, width, height, Math.min(5f, height * 0.25f)), keybindPaint);
         if (capturing) {
             String text = UiText.t("按下任意键...", "Press any key...");
-            drawCenteredText(canvas, text, x, y, keybindWidth, 9f, alpha);
+            drawCenteredText(canvas, text, x, y, width, height, textSize, alpha);
         } else if (bound && keybindRed > 0.12f) {
-            drawCenteredIcon(canvas, CLEAR_ICON, x, y, keybindWidth, alpha);
+            drawCenteredIcon(canvas, CLEAR_ICON, x, y, width, height, iconSize, alpha);
         } else if (bound) {
-            drawCenteredText(canvas, ModuleKeybindManager.keyName(id), x, y, keybindWidth, 9f, alpha);
+            drawCenteredText(canvas, ModuleKeybindManager.keyName(id), x, y, width, height, textSize, alpha);
         } else {
-            drawCenteredIcon(canvas, KEYBIND_ICON, x, y, keybindWidth, alpha);
+            drawCenteredIcon(canvas, KEYBIND_ICON, x, y, width, height, iconSize, alpha);
         }
     }
 
@@ -482,22 +508,39 @@ public class SettingModule {
     }
 
     private void drawCenteredText(Canvas canvas, String text, float x, float y, float width, float size, float alpha) {
+        drawCenteredText(canvas, text, x, y, width, KEYBIND_H, size, alpha);
+    }
+
+    private void drawCenteredText(Canvas canvas, String text, float x, float y, float width,
+                                  float height, float size, float alpha) {
         float textW = ChromaDraw.textWidth(text, size);
-        ChromaDraw.text(canvas, text, x + (width - textW) / 2f, y, KEYBIND_H, withAlpha(0xFFFFFF, alpha), size);
+        ChromaDraw.text(canvas, text, x + (width - textW) / 2f, y, height, withAlpha(0xFFFFFF, alpha), size);
     }
 
     private void drawCenteredIcon(Canvas canvas, String icon, float x, float y, float width, float alpha) {
-        float iconW = ChromaDraw.iconWidth(icon, 12f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
-        ChromaDraw.icon(canvas, icon, x + (width - iconW) / 2f, y, KEYBIND_H, withAlpha(0xFFFFFF, alpha), 12f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
+        drawCenteredIcon(canvas, icon, x, y, width, KEYBIND_H, 12f, alpha);
+    }
+
+    private void drawCenteredIcon(Canvas canvas, String icon, float x, float y, float width,
+                                  float height, float size, float alpha) {
+        float iconW = ChromaDraw.iconWidth(icon, size, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
+        ChromaDraw.icon(canvas, icon, x + (width - iconW) / 2f, y, height,
+                withAlpha(0xFFFFFF, alpha), size, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
     }
 
     private String fitTitle(String text, float maxWidth) {
+        return fitTitle(text, maxWidth, 12f);
+    }
+
+    private String fitTitle(String text, float maxWidth, float size) {
         long revision = ChromaDraw.textFontRevision();
-        if (!text.equals(cachedTitleSource) || Math.abs(maxWidth - cachedTitleMaxWidth) > 0.5f || cachedTitleRevision != revision) {
+        if (!text.equals(cachedTitleSource) || Math.abs(maxWidth - cachedTitleMaxWidth) > 0.5f
+                || cachedTitleSize != size || cachedTitleRevision != revision) {
             cachedTitleRevision = revision;
             cachedTitleSource = text;
             cachedTitleMaxWidth = maxWidth;
-            cachedTitleRender = truncate(text, maxWidth, 12f);
+            cachedTitleSize = size;
+            cachedTitleRender = truncate(text, maxWidth, size);
         }
         return cachedTitleRender;
     }
@@ -568,6 +611,171 @@ public class SettingModule {
         }
     }
 
+    public float dropdownHeight(float width) {
+        return DROPDOWN_HEADER_H;
+    }
+
+    public void drawDropdown(Canvas canvas, float x, float y, float width, float alpha, float mouseX, float mouseY) {
+        ModuleKeybindManager.registerModule(this);
+        ClickGuiThemeColors colors = ClickGuiThemeColors.current();
+        boolean hovered = mouseX >= x && mouseX <= x + width && mouseY >= y && mouseY <= y + DROPDOWN_HEADER_H;
+        int background = isEnabled() ? colors.indicator : hovered ? colors.hoverBackground : colors.module;
+        ChromaDraw.rounded(canvas, x, y, width, DROPDOWN_HEADER_H, 9f,
+                withAlpha(background, ClickGuiThemeColors.panelBackgroundAlpha(alpha)));
+        float right = x + width - 9f;
+        if (hasVisibleSubEntries()) {
+            right -= 12f;
+            ChromaDraw.icon(canvas, "\uE5D4", right, y, DROPDOWN_HEADER_H,
+                    withAlpha(flyoutOpen ? colors.accent : colors.mutedText, alpha), 12f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
+            right -= 6f;
+        }
+        if (mainWidget != null && !isToggleable()) {
+            float scale = dropdownWidgetScale();
+            float widgetWidth = getDropdownWidgetWidth();
+            int save = canvas.save();
+            try {
+                canvas.translate(right - widgetWidth, y + (DROPDOWN_HEADER_H - mainWidget.getHeight() * scale) * 0.5f);
+                canvas.scale(scale, scale);
+                if (mainWidget instanceof SettingButton button) {
+                    button.draw(canvas, 0f, 0f, widgetWidth / scale, alpha);
+                } else {
+                    mainWidget.draw(canvas, 0f, 0f, alpha);
+                }
+            } finally {
+                canvas.restoreToCount(save);
+            }
+            right -= widgetWidth + 7f;
+        }
+        String id = keybindId();
+        if (isKeybindable() && !id.isBlank()) {
+            float dropdownKeybindWidth = keybindWidth * DROPDOWN_KEYBIND_SCALE;
+            float dropdownKeybindHeight = KEYBIND_H * DROPDOWN_KEYBIND_SCALE;
+            float dropdownKeybindX = right - dropdownKeybindWidth;
+            float dropdownKeybindY = y + (DROPDOWN_HEADER_H - dropdownKeybindHeight) * 0.5f;
+            drawKeybindAt(canvas, dropdownKeybindX, dropdownKeybindY, dropdownKeybindWidth,
+                    dropdownKeybindHeight, 8f, 10f, alpha, mouseX, mouseY);
+            right -= dropdownKeybindWidth + 6f;
+        }
+        ChromaDraw.text(canvas, fitTitle(title, Math.max(0f, right - x - 9f), 10f), x + 8f,
+                y, DROPDOWN_HEADER_H, withAlpha(colors.primaryText, alpha), 10f);
+    }
+
+    public boolean dropdownClick(float mx, float my, float x, float y, float width, int button) {
+        if (mx < x || mx > x + width || my < y || my > y + dropdownHeight(width)) return false;
+        if (my <= y + DROPDOWN_HEADER_H) {
+            String id = keybindId();
+            if (isKeybindable() && !id.isBlank()) {
+                float keybindX = dropdownKeybindX(x, width);
+                float keybindHeight = KEYBIND_H * DROPDOWN_KEYBIND_SCALE;
+                float keybindY = y + (DROPDOWN_HEADER_H - keybindHeight) * 0.5f;
+                boolean keybindHit = mx >= keybindX && mx <= keybindX + keybindWidth * DROPDOWN_KEYBIND_SCALE
+                        && my >= keybindY && my <= keybindY + keybindHeight;
+                if (button == 0 && keybindHit) return ModuleKeybindManager.beginCapture(id);
+                if (button == 1 && keybindHit) return ModuleKeybindManager.clearBinding(id);
+            }
+            if (button == 2 && isKeybindable() && !id.isBlank()) {
+                return ModuleKeybindManager.beginCapture(keybindId());
+            }
+            if (button == 1 && hasVisibleSubEntries()) {
+                toggleFlyout();
+                return true;
+            }
+            if (button != 0) return false;
+            float moreX = x + width - 23f;
+            if (hasVisibleSubEntries() && mx >= moreX) {
+                toggleFlyout();
+                return true;
+            }
+            if (mainWidget instanceof SettingToggle toggle) {
+                toggle.toggle();
+                return true;
+            }
+            if (mainWidget != null) {
+                float scale = dropdownWidgetScale();
+                float right = x + width - 9f - (hasVisibleSubEntries() ? 18f : 0f);
+                float widgetWidth = getDropdownWidgetWidth();
+                float wx = right - widgetWidth;
+                float wy = y + (DROPDOWN_HEADER_H - mainWidget.getHeight() * scale) * 0.5f;
+                if (mx >= wx && mx <= right && my >= wy && my <= wy + mainWidget.getHeight() * scale) {
+                    if (mainWidget instanceof SettingButton settingButton) {
+                        return settingButton.onClick((mx - wx) / scale, (my - wy) / scale,
+                                0f, 0f, widgetWidth / scale, button);
+                    }
+                    if (mainWidget.onClick((mx - wx) / scale, (my - wy) / scale, 0f, 0f, button)) return true;
+                }
+            }
+            if (hasVisibleSubEntries()) {
+                toggleFlyout();
+                return true;
+            }
+            return false;
+        }
+        if (!flyoutOpen || flyoutProgress < 0.5f || button != 0) return false;
+        float localX = mx - x;
+        float localY = my - y - DROPDOWN_HEADER_H - 5f;
+        for (FlyoutRow row : flyoutRows) {
+            SettingRowLayout.Row layout = row.layout;
+            if (!layout.contains(localX, localY) || localY > layout.y() + layout.bodyHeight() * row.visibility) continue;
+            if (row.entry.group) {
+                row.entry.expanded = !row.entry.expanded;
+            } else if (row.entry.widget != null && layout.containsControl(localX, localY)) {
+                row.entry.widget.onClick((localX - layout.controlX()) / layout.controlScale(),
+                        (localY - layout.controlY()) / layout.controlScale(), 0f, 0f, button);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private float dropdownKeybindX(float x, float width) {
+        float right = x + width - 9f;
+        if (hasVisibleSubEntries()) right -= 18f;
+        if (mainWidget != null && !isToggleable()) right -= getDropdownWidgetWidth() + 7f;
+        return right - keybindWidth * DROPDOWN_KEYBIND_SCALE;
+    }
+
+    public boolean isDropdownKeybindHit(float mx, float my, float x, float y, float width) {
+        if (!isKeybindable() || keybindId().isBlank()) return false;
+        float keybindX = dropdownKeybindX(x, width);
+        float keybindHeight = KEYBIND_H * DROPDOWN_KEYBIND_SCALE;
+        float keybindY = y + (DROPDOWN_HEADER_H - keybindHeight) * 0.5f;
+        return mx >= keybindX && mx <= keybindX + keybindWidth * DROPDOWN_KEYBIND_SCALE
+                && my >= keybindY && my <= keybindY + keybindHeight;
+    }
+
+    public boolean dropdownDrag(float mx, float my, float x, float y, float width) {
+        if (mainWidget != null && !isToggleable() && (mainWidget.isDragging() || mainWidget instanceof SettingTextBox)) {
+            float scale = dropdownWidgetScale();
+            float right = x + width - 9f - (hasVisibleSubEntries() ? 18f : 0f);
+            float wx = right - getDropdownWidgetWidth();
+            float wy = y + (DROPDOWN_HEADER_H - mainWidget.getHeight() * scale) * 0.5f;
+            if (mainWidget.onDrag((mx - wx) / scale, (my - wy) / scale, 0f, 0f)) return true;
+        }
+        if (!flyoutOpen) return false;
+        collectFlyoutRows(width);
+        float localX = mx - x;
+        float localY = my - y - DROPDOWN_HEADER_H - 5f;
+        for (FlyoutRow row : flyoutRows) {
+            SettingWidget widget = row.entry.widget;
+            if (widget == null || !(widget.isDragging() || widget instanceof SettingTextBox)) continue;
+            SettingRowLayout.Row layout = row.layout;
+            if (widget.onDrag((localX - layout.controlX()) / layout.controlScale(),
+                    (localY - layout.controlY()) / layout.controlScale(), 0f, 0f)) return true;
+        }
+        return false;
+    }
+
+    public float getDropdownWidgetWidth() {
+        if (mainWidget == null) return 0f;
+        float width = mainWidget.getWidth() * dropdownWidgetScale();
+        return mainWidget instanceof SettingButton ? Math.min(56f, width) : width;
+    }
+
+    private float dropdownWidgetScale() {
+        return Math.min(1f, Math.min(82f / Math.max(1f, mainWidget.getWidth()),
+                24f / Math.max(1f, mainWidget.getHeight())));
+    }
+
     public float preferredFlyoutWidth() {
         float width = Math.max(320f, ChromaDraw.textWidth(title, 13f) + 120f);
         for (SubEntry sub : subEntries) {
@@ -624,8 +832,8 @@ public class SettingModule {
                         rect[1] + (headerHeight - mainWidget.getControlHeight()) * 0.5f, alpha);
             }
             if (contentAlpha <= 0.01f) return;
-            float closeY = y + (FLYOUT_HEADER_H - CLOSE_SIZE) * 0.5f;
-            float closeHitX = x + width - 12f - CLOSE_SIZE;
+            float closeY = rect[1] + (headerHeight - CLOSE_SIZE) * 0.5f;
+            float closeHitX = closeX;
             boolean hovered = mouseX >= closeHitX && mouseX <= closeHitX + CLOSE_SIZE
                     && mouseY >= closeY && mouseY <= closeY + CLOSE_SIZE;
             if (hovered) ChromaDraw.rounded(canvas, closeHitX, closeY, CLOSE_SIZE, CLOSE_SIZE, 5f,
@@ -635,53 +843,24 @@ public class SettingModule {
                     1.4f, closeColor, PaintStrokeCap.ROUND);
             ChromaDraw.line(canvas, closeHitX + 13f, closeY + 5f, closeHitX + 5f, closeY + 13f,
                     1.4f, closeColor, PaintStrokeCap.ROUND);
-            int contentSave = canvas.save();
-            try {
-                canvas.clipRect(Rect.makeXYWH(x + 4f, bodyTop, width - 8f, bodyHeight));
-                for (FlyoutRow row : rows) {
-                    SettingRowLayout.Row layout = row.layout;
-                    float rowY = bodyTop + 5f + layout.y() - scroll;
-                    float visibleHeight = layout.bodyHeight() * row.visibility;
-                    if (rowY + visibleHeight <= bodyTop || rowY >= bodyTop + bodyHeight) continue;
-                    int rowSave = canvas.save();
-                    try {
-                        canvas.clipRect(Rect.makeXYWH(x, rowY, width, visibleHeight));
-                        float rowAlpha = contentAlpha * row.visibility;
-                        ChromaDraw.rounded(canvas, x + layout.x(), rowY, layout.width(), layout.bodyHeight(), 8f,
-                                withAlpha(colors.subModule, ClickGuiThemeColors.panelBackgroundAlpha(rowAlpha)));
-                        if (row.depth >= 2) {
-                            ChromaDraw.line(canvas, x + layout.x() - 6f, rowY + 6f,
-                                    x + layout.x() - 6f, rowY + layout.bodyHeight() - 6f, 1.5f,
-                                    withAlpha(colors.accent, rowAlpha * 0.48f), PaintStrokeCap.ROUND);
-                        }
-                        SubEntry entry = row.entry;
-                        float titleTop = row.description.length == 0
-                                ? rowY + (layout.headerHeight() - 18f) * 0.5f : rowY + 6f;
-                        ChromaDraw.text(canvas, truncate(entry.title, layout.textWidth(), 12f), x + layout.textX(),
-                                titleTop, 18f, withAlpha(colors.subModuleText, rowAlpha), 12f);
-                        for (int i = 0; i < row.description.length; i++) {
-                            ChromaDraw.text(canvas, row.description[i], x + layout.textX(), rowY + 24f + i * 13f,
-                                    13f, withAlpha(colors.secondaryText, rowAlpha), 10f);
-                        }
-                        if (entry.group && entry.hasVisibleChildren()) {
-                            ChromaDraw.icon(canvas, entry.expanded ? ARROW_EXPANDED : ARROW_COLLAPSED,
-                                    x + layout.x() + layout.width() - 28f, rowY, layout.headerHeight(),
-                                    withAlpha(colors.mutedText, rowAlpha), 12f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
-                        } else if (entry.widget != null) {
-                            drawRowWidget(canvas, row, x, bodyTop + 5f - scroll, rowAlpha);
-                        }
-                    } finally {
-                        canvas.restoreToCount(rowSave);
-                    }
+            float animatedBodyTop = rect[1] + headerHeight;
+            float animatedBodyHeight = Math.max(0f, rect[3] - headerHeight - FLYOUT_PAD);
+            if (width > 0f && bodyHeight > 0f && rect[2] > 0f && animatedBodyHeight > 0f) {
+                int bodySave = canvas.save();
+                try {
+                    canvas.translate(rect[0], animatedBodyTop);
+                    canvas.scale(rect[2] / width, animatedBodyHeight / bodyHeight);
+                    canvas.translate(-x, -bodyTop);
+                    drawFlyoutRows(canvas, x, bodyTop, width, bodyHeight, scroll, rows, contentAlpha, colors);
+                } finally {
+                    canvas.restoreToCount(bodySave);
                 }
-            } finally {
-                canvas.restoreToCount(contentSave);
             }
         } finally {
             canvas.restoreToCount(cardSave);
         }
-        float cornerX = x + width - 3f;
-        float cornerY = y + height - 3f;
+        float cornerX = rect[0] + rect[2] - 3f;
+        float cornerY = rect[1] + rect[3] - 3f;
         float gripRadius = Math.max(2f, radius - 3f);
         try (PathBuilder builder = new PathBuilder()) {
             builder.moveTo(cornerX - 26f, cornerY);
@@ -693,6 +872,52 @@ public class SettingModule {
                 ChromaDraw.strokePath(canvas, path, 3f, withAlpha(colors.accent, alpha * 0.55f),
                         PaintStrokeCap.ROUND, PaintStrokeJoin.ROUND);
             }
+        }
+    }
+
+    private void drawFlyoutRows(Canvas canvas, float x, float bodyTop, float width, float bodyHeight,
+                                float scroll, List<FlyoutRow> rows, float contentAlpha, ClickGuiThemeColors colors) {
+        int contentSave = canvas.save();
+        try {
+            canvas.clipRect(Rect.makeXYWH(x + 4f, bodyTop, width - 8f, bodyHeight));
+            for (FlyoutRow row : rows) {
+                SettingRowLayout.Row layout = row.layout;
+                float rowY = bodyTop + 5f + layout.y() - scroll;
+                float visibleHeight = layout.bodyHeight() * row.visibility;
+                if (rowY + visibleHeight <= bodyTop || rowY >= bodyTop + bodyHeight) continue;
+                int rowSave = canvas.save();
+                try {
+                    canvas.clipRect(Rect.makeXYWH(x, rowY, width, visibleHeight));
+                    float rowAlpha = contentAlpha * row.visibility;
+                    ChromaDraw.rounded(canvas, x + layout.x(), rowY, layout.width(), layout.bodyHeight(), 8f,
+                            withAlpha(colors.subModule, ClickGuiThemeColors.panelBackgroundAlpha(rowAlpha)));
+                    if (row.depth >= 2) {
+                        ChromaDraw.line(canvas, x + layout.x() - 6f, rowY + 6f,
+                                x + layout.x() - 6f, rowY + layout.bodyHeight() - 6f, 1.5f,
+                                withAlpha(colors.accent, rowAlpha * 0.48f), PaintStrokeCap.ROUND);
+                    }
+                    SubEntry entry = row.entry;
+                    float titleTop = row.description.length == 0
+                            ? rowY + (layout.headerHeight() - 18f) * 0.5f : rowY + 6f;
+                    ChromaDraw.text(canvas, truncate(entry.title, layout.textWidth(), 12f), x + layout.textX(),
+                            titleTop, 18f, withAlpha(colors.subModuleText, rowAlpha), 12f);
+                    for (int i = 0; i < row.description.length; i++) {
+                        ChromaDraw.text(canvas, row.description[i], x + layout.textX(), rowY + 24f + i * 13f,
+                                13f, withAlpha(colors.secondaryText, rowAlpha), 10f);
+                    }
+                    if (entry.group && entry.hasVisibleChildren()) {
+                        ChromaDraw.icon(canvas, entry.expanded ? ARROW_EXPANDED : ARROW_COLLAPSED,
+                                x + layout.x() + layout.width() - 28f, rowY, layout.headerHeight(),
+                                withAlpha(colors.mutedText, rowAlpha), 12f, ChromaDraw.IconSet.MATERIAL_SYMBOLS);
+                    } else if (entry.widget != null) {
+                        drawRowWidget(canvas, row, x, bodyTop + 5f - scroll, rowAlpha);
+                    }
+                } finally {
+                    canvas.restoreToCount(rowSave);
+                }
+            }
+        } finally {
+            canvas.restoreToCount(contentSave);
         }
     }
 
@@ -710,28 +935,42 @@ public class SettingModule {
         }
     }
 
-    public boolean flyoutClick(float mx, float my, float x, float y, float width, float height, int button) {
-        if (flyoutProgress < 0.5f || button != 0) return false;
-        collectFlyoutRows(width);
+    public boolean isFlyoutCloseHit(float mx, float my, float x, float y, float width) {
         float closeX = x + width - 12f - CLOSE_SIZE;
         float closeY = y + (FLYOUT_HEADER_H - CLOSE_SIZE) * 0.5f;
+        return mx >= closeX && mx <= closeX + CLOSE_SIZE && my >= closeY && my <= closeY + CLOSE_SIZE;
+    }
+
+    public boolean flyoutClick(float mx, float my, float x, float y, float width, float height, int button) {
+        return flyoutClick(mx, my, x, y, width, height, button, 0f);
+    }
+
+    public boolean flyoutClick(float mx, float my, float x, float y, float width, float height,
+                               int button, float shiftX) {
+        if (flyoutProgress < 0.5f || button != 0) return false;
+        collectFlyoutRows(width);
+        float[] rect = flyoutMorphRect(x, y, width, height, shiftX);
+        float headerHeight = Math.min(FLYOUT_HEADER_H, rect[3]);
+        float closeX = rect[0] + rect[2] - 12f - CLOSE_SIZE;
+        float closeY = rect[1] + (headerHeight - CLOSE_SIZE) * 0.5f;
         if (mx >= closeX && mx <= closeX + CLOSE_SIZE && my >= closeY && my <= closeY + CLOSE_SIZE) {
             setFlyoutOpen(false);
             return true;
         }
         if (mainWidget != null) {
             float widgetX = closeX - 10f - mainWidget.getWidth();
-            float widgetY = y + (FLYOUT_HEADER_H - mainWidget.getControlHeight()) * 0.5f;
+            float widgetY = rect[1] + (headerHeight - mainWidget.getControlHeight()) * 0.5f;
             if (mx >= widgetX && mx <= widgetX + mainWidget.getWidth()
                     && my >= widgetY && my <= widgetY + mainWidget.getControlHeight()) {
                 return mainWidget.onClick(mx, my, widgetX, widgetY, button);
             }
         }
-        float bodyTop = y + FLYOUT_HEADER_H;
         float bodyHeight = Math.max(0f, height - FLYOUT_HEADER_H - FLYOUT_PAD);
-        if (my < bodyTop || my > bodyTop + bodyHeight) return false;
-        float localX = mx - x;
-        float localY = my - bodyTop - 5f + flyoutScroll;
+        float[] pointer = flyoutBodyPointer(mx, my, rect, width, height);
+        if (pointer == null || pointer[0] < 4f || pointer[0] > width - 4f
+                || pointer[1] < 0f || pointer[1] > bodyHeight) return false;
+        float localX = pointer[0];
+        float localY = pointer[1] - 5f + flyoutScroll;
         for (FlyoutRow row : flyoutRows) {
             SettingRowLayout.Row layout = row.layout;
             if (!layout.contains(localX, localY) || localY > layout.y() + layout.bodyHeight() * row.visibility) continue;
@@ -748,10 +987,16 @@ public class SettingModule {
     }
 
     public boolean flyoutDrag(float mx, float my, float x, float y, float width, float height) {
+        return flyoutDrag(mx, my, x, y, width, height, 0f);
+    }
+
+    public boolean flyoutDrag(float mx, float my, float x, float y, float width, float height, float shiftX) {
         if (flyoutProgress < 0.5f) return false;
         collectFlyoutRows(width);
-        float localX = mx - x;
-        float localY = my - y - FLYOUT_HEADER_H - 5f + flyoutScroll;
+        float[] pointer = flyoutBodyPointer(mx, my, flyoutMorphRect(x, y, width, height, shiftX), width, height);
+        if (pointer == null) return false;
+        float localX = pointer[0];
+        float localY = pointer[1] - 5f + flyoutScroll;
         for (FlyoutRow row : flyoutRows) {
             SettingWidget widget = row.entry.widget;
             if (widget == null || !(widget.isDragging() || widget instanceof SettingTextBox)) continue;
@@ -760,6 +1005,15 @@ public class SettingModule {
                     (localY - layout.controlY()) / layout.controlScale(), 0f, 0f)) return true;
         }
         return false;
+    }
+
+    private static float[] flyoutBodyPointer(float mx, float my, float[] rect, float width, float height) {
+        float headerHeight = Math.min(FLYOUT_HEADER_H, rect[3]);
+        float bodyHeight = Math.max(0f, height - FLYOUT_HEADER_H - FLYOUT_PAD);
+        float animatedBodyHeight = Math.max(0f, rect[3] - headerHeight - FLYOUT_PAD);
+        if (width <= 0f || bodyHeight <= 0f || rect[2] <= 0f || animatedBodyHeight <= 0f) return null;
+        return new float[]{(mx - rect[0]) * width / rect[2],
+                (my - rect[1] - headerHeight) * bodyHeight / animatedBodyHeight};
     }
 
     public void scrollFlyout(float amount) {

@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.pvp_utils.PVPUtils;
 import com.pvp_utils.client.gui.ConfirmationDialogScreen;
 import com.pvp_utils.client.gui.SettingsScreen;
+import com.pvp_utils.client.gui.clickgui.DropdownSettingsScreen;
 import com.pvp_utils.client.gui.clickgui.NewSettingsScreen;
 import com.pvp_utils.client.gui.clickgui.UiText;
 import com.pvp_utils.client.modules.impl.Render.NotificationOverlay;
@@ -493,6 +494,7 @@ public final class PluginManager {
                     Screen parent = client.screen;
                     if (parent instanceof PluginScreen previous) parent = previous.parent();
                     String title = entry.runtime.screenTitle(request.id);
+                    if (parent instanceof DropdownSettingsScreen dropdown) dropdown.prepareForPluginScreen();
                     client.setScreen(new PluginScreen(request.plugin, request.id, title, parent));
                 }
             } catch (RuntimeException | PluginRuntime.ScriptLimitException e) {
