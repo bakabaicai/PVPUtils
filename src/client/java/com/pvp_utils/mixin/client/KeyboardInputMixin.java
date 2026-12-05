@@ -16,7 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class KeyboardInputMixin extends ClientInput {
     @Inject(method = "tick", at = @At("TAIL"))
     private void blockMovementWhileDepositing(CallbackInfo ci) {
-        if (AutoChestDepositManager.shouldBlockMovementInput()) {
+        if (AutoChestDepositManager.shouldBlockMovementInput()
+                || com.pvp_utils.client.render.world.WorldTransition.blocksInput()) {
             this.keyPresses = Input.EMPTY;
             this.moveVector = Vec2.ZERO;
             return;

@@ -23,6 +23,7 @@ public abstract class GameRendererMixin {
     )
     private void pvp_utils$renderChromaUnderlay(net.minecraft.client.DeltaTracker deltaTracker,
                                              boolean renderLevel, CallbackInfo ci) {
+        if (com.pvp_utils.client.render.world.WorldTransition.hideInterface()) return;
         com.pvp_utils.client.render.chroma.ChromaGraphics.renderMainSubmitted();
     }
 

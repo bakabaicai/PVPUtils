@@ -317,6 +317,13 @@ public final class ChromaGraphics {
         submitted.clear();
     }
 
+    public static void renderSubmitted(String source) {
+        for (DrawSubmission painter : java.util.List.copyOf(submitted)) {
+            if (source.equals(painter.source())) draw(painter.source(), painter.painter());
+        }
+        submitted.removeIf(painter -> source.equals(painter.source()));
+    }
+
     public static boolean isDrawing() {
         return activeCanvas != null;
     }

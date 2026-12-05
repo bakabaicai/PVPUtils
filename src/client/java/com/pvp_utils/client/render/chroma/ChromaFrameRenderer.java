@@ -24,6 +24,12 @@ public final class ChromaFrameRenderer {
     public static void render() {
         Minecraft client = Minecraft.getInstance();
         if (client.getWindow().isMinimized()) return;
+        if (com.pvp_utils.client.render.world.WorldTransition.hideInterface()) {
+            if (!client.options.hideGui) {
+                ChromaGraphics.renderOverlay(canvas -> ChromaGraphics.renderSubmitted("BetterTitle"));
+            }
+            return;
+        }
         Overlay overlay = client.getOverlay();
         if (overlay != null) {
             if (!(overlay instanceof ChromaOverlay chromaOverlay) || !chromaOverlay.isChromaOverlayActive()) return;

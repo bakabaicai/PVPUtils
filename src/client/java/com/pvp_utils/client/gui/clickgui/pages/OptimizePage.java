@@ -80,6 +80,11 @@ public class OptimizePage extends BasePage {
                 new SettingToggle(() -> Config.smoothHotbarScrolling, v -> { Config.smoothHotbarScrolling = v; Config.save(); }))
                 .addSub(UiText.t("动画速度", "Animation Speed"), "",
                         new SettingSlider(0.05, 0.99, "%.2f", () -> (double) Config.smoothHotbarAnimationSpeed, v -> { Config.smoothHotbarAnimationSpeed = v.floatValue(); Config.save(); }))));
+        modules.add(ModuleBindingIds.preserve(OptimizePage.class, 7, new SettingModule(
+                UiText.t("世界切换动画", "World Transition"),
+                UiText.t("流光覆盖过渡，期间隐藏界面并锁定操作", "Flowing-light transitions with hidden UI and locked controls"),
+                new SettingToggle(() -> Config.worldTransition, v -> { Config.worldTransition = v; Config.save(); }))));
+
         SettingModule scoreboard = HudAppearanceSettings.module(modules, "更好的计分板", "Better Scoreboard");
         HudAppearanceSettings.add(scoreboard, () -> Config.scoreboardAppearance,
                 () -> Config.betterScoreboardVisualImprovement);

@@ -252,6 +252,7 @@ public class Config {
     public static boolean betterScoreboardVisualImprovement = false;
     public static boolean betterItemSelector = false;
     public static boolean betterMouseLogic = false;
+    public static boolean worldTransition = true;
     public static boolean smoothHotbarScrolling = false;
     public static float smoothHotbarAnimationSpeed = 0.55f;
     public static int betterChatMessageFadeTime = 170;
@@ -1142,6 +1143,7 @@ public class Config {
             new ModuleRule("BetterScoreboard", "betterScoreboard", "betterScoreboard"),
             new ModuleRule("BetterItemSelector", "betterItemSelector", "betterItemSelector"),
             new ModuleRule("BetterMouseLogic", "betterMouseLogic", "betterMouseLogic"),
+            new ModuleRule("WorldTransition", "worldTransition", "worldTransition"),
             new ModuleRule("SmoothHotbarScrolling", "smoothHotbar", "smoothHotbarScrolling", "hotbarRollover"),
             new ModuleRule("MainUI", "mainUI", "useMainUI", "mainUIBackgroundImage", "mainUIGlslShader"),
             new ModuleRule("TargetHUD", "targetHud", "targetHud"),

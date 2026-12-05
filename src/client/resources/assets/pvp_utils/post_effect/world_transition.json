@@ -1,0 +1,39 @@
+{
+  "targets": {
+    "transition": {}
+  },
+  "passes": [
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "pvp_utils:post/world_transition",
+      "inputs": [
+        {"sampler_name": "Main", "target": "minecraft:main"},
+        {"sampler_name": "MainDepth", "target": "minecraft:main", "use_depth_buffer": true}
+      ],
+      "output": "transition",
+      "uniforms": {
+        "WorldTransitionUniforms": [
+          {"name": "InverseViewProjection", "type": "matrix4x4", "value": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]},
+          {"name": "CameraGrid", "type": "vec4", "value": [0, 0, 0, 0]},
+          {"name": "CameraFromOrigin", "type": "vec4", "value": [0, 0, 0, 0]},
+          {"name": "Wave", "type": "vec4", "value": [0, 0, 64, 0]},
+          {"name": "PreviousOrigin", "type": "vec4", "value": [0, 0, 0, -1]},
+          {"name": "Presentation", "type": "vec4", "value": [64, 0, 0, 0]}
+        ]
+      }
+    },
+    {
+      "vertex_shader": "minecraft:core/screenquad",
+      "fragment_shader": "minecraft:post/blit",
+      "inputs": [
+        {"sampler_name": "In", "target": "transition"}
+      ],
+      "output": "minecraft:main",
+      "uniforms": {
+        "BlitConfig": [
+          {"name": "ColorModulate", "type": "vec4", "value": [1, 1, 1, 1]}
+        ]
+      }
+    }
+  ]
+}

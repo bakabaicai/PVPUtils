@@ -33,7 +33,8 @@ public abstract class BetterTitleGuiMixin {
             return;
         }
         Minecraft client = Minecraft.getInstance();
-        if (client.screen != null && !(client.screen instanceof ChatScreen)) {
+        if (client.screen != null && !(client.screen instanceof ChatScreen)
+                && !com.pvp_utils.client.render.world.WorldTransition.hideInterface()) {
             ci.cancel();
             return;
         }

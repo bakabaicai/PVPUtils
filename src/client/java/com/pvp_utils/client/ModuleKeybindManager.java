@@ -49,7 +49,8 @@ public final class ModuleKeybindManager {
             boolean down = isKeyDown(client, key);
             boolean previous = LAST_DOWN.getOrDefault(id, false);
             LAST_DOWN.put(id, down);
-            if (down && !previous && client.screen == null && !isCapturing()) {
+            if (down && !previous && client.screen == null && !isCapturing()
+                    && !com.pvp_utils.client.render.world.WorldTransition.blocksInput()) {
                 trigger(client, id);
             }
         }

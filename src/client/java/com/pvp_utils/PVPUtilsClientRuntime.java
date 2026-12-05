@@ -66,6 +66,7 @@ final class PVPUtilsClientRuntime {
                     ComboEffectsManager.close();
                     TacticalPingManager.close();
                     TacticalPingRenderer.close();
+                    com.pvp_utils.client.render.world.WorldTransitionRenderer.close();
                     EncryptedChatManager.close();
                     com.pvp_utils.client.modules.impl.Combat.HitSoundPlayer.close();
                     MainUISharedBackground.close();
