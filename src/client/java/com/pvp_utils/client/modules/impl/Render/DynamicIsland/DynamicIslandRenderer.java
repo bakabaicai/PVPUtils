@@ -22,21 +22,17 @@ import io.github.humbleui.skija.Paint;
 import io.github.humbleui.skija.SamplingMode;
 import io.github.humbleui.types.RRect;
 import io.github.humbleui.types.Rect;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
 import net.minecraft.world.level.GameType;
-import net.minecraft.world.scores.PlayerTeam;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public final class DynamicIslandRenderer implements AutoCloseable {
     private static final DynamicIslandRenderer INSTANCE = new DynamicIslandRenderer();
@@ -62,9 +58,6 @@ public final class DynamicIslandRenderer implements AutoCloseable {
     private static final float TAB_COLUMN_GAP = 16f;
     private static final float TAB_NAME_SIZE = 11.5f;
     private static final int TAB_MAX_ROWS = 20;
-    private static final int TAB_SELF_NAME_COLOR = 0xFFFF7777;
-    private static final int TAB_DEFAULT_NAME_COLOR = 0xFFFFFFFF;
-    private static final int TAB_SPECTATOR_NAME_COLOR = 0xFFAAAAAA;
     private static final String ICON_MUSIC = "\uE405";
     private static final String ICON_BLOCK = "\uF720";
     private static final String ICON_BLOCK_ALT = "\uE934";
@@ -334,11 +327,16 @@ public final class DynamicIslandRenderer implements AutoCloseable {
 
     private IslandContent buildContent(Minecraft client) {
         String username = Config.nickHider && Config.nickHiderTab && Config.nickHiderNickname != null && !Config.nickHiderNickname.isBlank() ? Config.nickHiderNickname : client.getUser().getName();
+        int usernameColor = secondaryColor();
+        if (client.player != null && client.getConnection() != null) {
+            PlayerInfo player = client.getConnection().getPlayerInfo(client.player.getUUID());
+            if (player != null) usernameColor = textCache.color(resolveTabName(player), username, usernameColor);
+        }
         ServerData server = client.getCurrentServer();
         String location = server != null && server.ip != null && !server.ip.isBlank() ? server.ip : UiText.t("单人游戏", "Singleplayer");
         String brand = Config.clientName == null || Config.clientName.isBlank() ? "PVPUtils" : Config.clientName;
         boolean split = Config.dynamicIslandShape == Config.DynamicIslandShape.SPLIT;
-        return new IslandContent(brand, username, location, String.valueOf(client.getFps()), Config.dynamicIslandDoubleRow && !split, split);
+        return new IslandContent(brand, username, usernameColor, location, String.valueOf(client.getFps()), Config.dynamicIslandDoubleRow && !split, split);
     }
 
     private void drawContent(Canvas canvas, DisplayFrame frame, IslandLayout layout, long nowMs) {
@@ -367,7 +365,7 @@ public final class DynamicIslandRenderer implements AutoCloseable {
                     Math.max(0f, usable - Math.min(serverWidth, usable * 0.55f)));
             float serverBudget = Math.min(serverWidth, Math.max(0f, usable - userWidth));
             drawIconLabel(canvas, ICON_PERSON, content.username, left, 45f, 10f,
-                    secondaryColor(), secondaryColor(), userWidth);
+                    content.usernameColor, secondaryColor(), userWidth);
             drawIconLabel(canvas, ICON_GLOBE, content.location, right - serverBudget, 45f, 10f,
                     secondaryColor(), secondaryColor(), serverBudget);
             return;
@@ -590,9 +588,8 @@ public final class DynamicIslandRenderer implements AutoCloseable {
             PlayerInfo player = players.get(i);
             if (y - TAB_ROW_HEIGHT * 0.5f >= layout.height - 4f) continue;
             int baseColor = player.getGameMode() == GameType.SPECTATOR ? secondaryColor() : primaryColor();
-            Map.Entry<String, Integer> formattedName = resolveTabName(player, baseColor);
-            int color = isLocalPlayer(player) ? TAB_SELF_NAME_COLOR : formattedName.getValue();
-            textCache.draw(canvas, formattedName.getKey(), x, y, TAB_NAME_SIZE, withAlpha(color, alpha), columnW - 46f, 0f);
+            textCache.drawStyled(canvas, resolveTabName(player), x, y, TAB_NAME_SIZE,
+                    withAlpha(baseColor, alpha), columnW - 46f);
 
             String latency = formatLatency(player.getLatency());
             float latencyW = Math.min(42f, columnW);
@@ -600,187 +597,8 @@ public final class DynamicIslandRenderer implements AutoCloseable {
         }
     }
 
-    private Map.Entry<String, Integer> resolveTabName(PlayerInfo player, int fallbackColor) {
-        Component displayName = player.getTabListDisplayName();
-        int teamColor = teamColor(player, fallbackColor);
-        if (displayName != null) {
-            Map.Entry<String, Integer> componentName = parseComponentTabName(displayName, teamColor);
-            if (!componentName.getKey().isBlank()) {
-                return componentName;
-            }
-        }
-
-        PlayerTeam team = player.getTeam();
-        if (team != null) {
-            Component formatted = team.getFormattedName(Component.literal(player.getProfile().name()));
-            Map.Entry<String, Integer> teamName = parseComponentTabName(formatted, teamColor);
-            if (!teamName.getKey().isBlank()) {
-                return teamName;
-            }
-        }
-
-        return parseLegacyTabName(player.getProfile().name(), teamColor);
-    }
-
-    private Map.Entry<String, Integer> parseComponentTabName(Component component, int fallbackColor) {
-        if (component == null) {
-            return Map.entry("", fallbackColor);
-        }
-
-        StringBuilder cleanName = new StringBuilder();
-        int[] color = { fallbackColor };
-        boolean[] sawExplicitColor = { false };
-        component.visit((style, text) -> {
-            Integer parsedColor = styleColor(style);
-            if (parsedColor != null && !sawExplicitColor[0] && containsVisibleText(text)) {
-                color[0] = parsedColor;
-                sawExplicitColor[0] = true;
-            }
-            Map.Entry<String, Integer> parsedText = parseLegacyTabName(text, sawExplicitColor[0] ? color[0] : fallbackColor);
-            if (!sawExplicitColor[0] && parsedText.getValue() != fallbackColor && containsVisibleText(parsedText.getKey())) {
-                color[0] = parsedText.getValue();
-                sawExplicitColor[0] = true;
-            }
-            cleanName.append(parsedText.getKey());
-            return java.util.Optional.empty();
-        }, component.getStyle() == null ? Style.EMPTY : component.getStyle());
-        if (cleanName.isEmpty()) {
-            return parseLegacyTabName(component.getString(), fallbackColor);
-        }
-        return Map.entry(cleanName.toString(), color[0]);
-    }
-
-    private Map.Entry<String, Integer> parseLegacyTabName(String rawName, int fallbackColor) {
-        if (rawName == null || rawName.isEmpty()) {
-            return Map.entry("", fallbackColor);
-        }
-
-        StringBuilder cleanName = new StringBuilder(rawName.length());
-        int color = fallbackColor;
-        for (int i = 0; i < rawName.length(); i++) {
-            char current = rawName.charAt(i);
-            if ((current == '\u00A7' || current == '&') && i + 1 < rawName.length()) {
-                if (Character.toLowerCase(rawName.charAt(i + 1)) == 'x') {
-                    Integer hexColor = parseHexColor(rawName, i);
-                    if (hexColor != null) {
-                        color = hexColor;
-                        i += 13;
-                        continue;
-                    }
-                }
-                Integer parsedColor = minecraftColor(rawName.charAt(++i), fallbackColor);
-                if (parsedColor != null) {
-                    color = parsedColor;
-                }
-                continue;
-            }
-            cleanName.append(current);
-        }
-        return Map.entry(cleanName.toString(), color);
-    }
-
-    private Integer parseHexColor(String rawName, int sectionIndex) {
-        if (sectionIndex + 13 >= rawName.length()) return null;
-        char marker = rawName.charAt(sectionIndex);
-        StringBuilder hex = new StringBuilder(6);
-        for (int i = 0; i < 6; i++) {
-            int prefix = sectionIndex + 2 + i * 2;
-            int value = prefix + 1;
-            if (rawName.charAt(prefix) != marker || !isHex(rawName.charAt(value))) {
-                return null;
-            }
-            hex.append(rawName.charAt(value));
-        }
-        try {
-            return 0xFF000000 | Integer.parseInt(hex.toString(), 16);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    private boolean isHex(char value) {
-        return (value >= '0' && value <= '9') || (value >= 'a' && value <= 'f') || (value >= 'A' && value <= 'F');
-    }
-
-    private boolean containsVisibleText(String text) {
-        if (text == null || text.isEmpty()) return false;
-        return !parseLegacyTabName(text, TAB_DEFAULT_NAME_COLOR).getKey().isBlank();
-    }
-
-    private Integer styleColor(Style style) {
-        if (style == null || style.getColor() == null) {
-            return null;
-        }
-        return 0xFF000000 | (style.getColor().getValue() & 0x00FFFFFF);
-    }
-
-    private int teamColor(PlayerInfo player, int fallbackColor) {
-        PlayerTeam team = player.getTeam();
-        if (team == null) {
-            return fallbackColor;
-        }
-        Integer prefixColor = firstComponentColor(team.getPlayerPrefix());
-        if (prefixColor != null) {
-            return prefixColor;
-        }
-        ChatFormatting formatting = team.getColor();
-        if (formatting != null && formatting.isColor() && formatting.getColor() != null) {
-            return 0xFF000000 | (formatting.getColor() & 0x00FFFFFF);
-        }
-        return fallbackColor;
-    }
-
-    private Integer firstComponentColor(Component component) {
-        if (component == null) {
-            return null;
-        }
-        int[] color = { 0 };
-        boolean[] found = { false };
-        component.visit((style, text) -> {
-            if (!found[0] && containsVisibleText(text)) {
-                Integer styleColor = styleColor(style);
-                if (styleColor != null) {
-                    color[0] = styleColor;
-                    found[0] = true;
-                } else {
-                    Map.Entry<String, Integer> parsed = parseLegacyTabName(text, TAB_DEFAULT_NAME_COLOR);
-                    if (parsed.getValue() != TAB_DEFAULT_NAME_COLOR) {
-                        color[0] = parsed.getValue();
-                        found[0] = true;
-                    }
-                }
-            }
-            return java.util.Optional.empty();
-        }, component.getStyle() == null ? Style.EMPTY : component.getStyle());
-        return found[0] ? color[0] : null;
-    }
-
-    private Integer minecraftColor(char code, int fallbackColor) {
-        return switch (Character.toLowerCase(code)) {
-            case '0' -> 0xFF000000;
-            case '1' -> 0xFF0000AA;
-            case '2' -> 0xFF00AA00;
-            case '3' -> 0xFF00AAAA;
-            case '4' -> 0xFFAA0000;
-            case '5' -> 0xFFAA00AA;
-            case '6' -> 0xFFFFAA00;
-            case '7' -> 0xFFAAAAAA;
-            case '8' -> 0xFF555555;
-            case '9' -> 0xFF5555FF;
-            case 'a' -> 0xFF55FF55;
-            case 'b' -> 0xFF55FFFF;
-            case 'c' -> 0xFFFF5555;
-            case 'd' -> 0xFFFF55FF;
-            case 'e' -> 0xFFFFFF55;
-            case 'f' -> 0xFFFFFFFF;
-            case 'r' -> fallbackColor;
-            default -> null;
-        };
-    }
-
-    private boolean isLocalPlayer(PlayerInfo player) {
-        Minecraft client = Minecraft.getInstance();
-        return client.player != null && player.getProfile().id().equals(client.player.getUUID());
+    private Component resolveTabName(PlayerInfo player) {
+        return Minecraft.getInstance().gui.getTabList().getNameForDisplay(player);
     }
 
     private String getPlayerName(PlayerInfo player) {
@@ -842,7 +660,7 @@ public final class DynamicIslandRenderer implements AutoCloseable {
 
     private enum Kind { IDLE, MUSIC, TAB, BLOCK, ITEM, ALERT, NOTIFICATION }
     private enum Phase { STEADY, EXIT, RESIZE, ENTER }
-    private record IslandContent(String brand, String username, String location, String fps, boolean doubleRow, boolean split) { }
+    private record IslandContent(String brand, String username, int usernameColor, String location, String fps, boolean doubleRow, boolean split) { }
     private record IslandLayout(float width, float height, float radius, boolean isTab) { }
     private record GeometryKey(float x, float y, float width, float height, float radius, float leftProgress, float progress, float scale) { }
     private record DisplayFrame(Kind kind, String key, IslandContent content, List<PlayerInfo> players,
