@@ -233,6 +233,7 @@ public class Config {
     public static boolean noAttackCooldownAnimation = false;
     public static boolean customCape = false;
     public static boolean chatHudEditQuickEnable = true;
+    public static boolean chatCopyButton = true;
     public static boolean betterChat = false;
     public enum BetterChatStyle { CLASSIC, NEW, BLUR }
     public static BetterChatStyle betterChatStyle = BetterChatStyle.CLASSIC;
@@ -1139,6 +1140,7 @@ public class Config {
             new ModuleRule("MotionCamera", "motionCamera", "motionCamera"),
             new ModuleRule("CustomCape", "customCape", "customCape", "customCapeImage"),
             new ModuleRule("BetterChat", "betterChat", "betterChat"),
+            new ModuleRule("ChatCopy", "chatCopy", "chatCopyButton"),
             new ModuleRule("BetterTitle", "betterTitle", "betterTitle"),
             new ModuleRule("BetterScoreboard", "betterScoreboard", "betterScoreboard"),
             new ModuleRule("BetterItemSelector", "betterItemSelector", "betterItemSelector"),
