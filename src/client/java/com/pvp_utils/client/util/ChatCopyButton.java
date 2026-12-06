@@ -5,48 +5,28 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
-import java.util.List;
-
-/**
- * Appends a clickable {@code [c]} button to chat messages. Clicking it copies the
- * plain text of the message as it is displayed.
- */
 public final class ChatCopyButton {
-    public static final String LABEL = "[c]";
-    private static final String HOVER_TEXT = "点击复制这条消息 / Click to copy";
-
     private ChatCopyButton() {
     }
 
     public static Component decorate(Component message) {
-        return decorate(message, Config.chatCopyButton);
-    }
-
-    static Component decorate(Component message, boolean enabled) {
-        if (message == null || !enabled || isDecorated(message)) {
-            return message;
-        }
-        String plainText = message.getString();
-        if (plainText.isEmpty()) {
-            return message;
-        }
-        MutableComponent button = Component.literal(LABEL).withStyle(Style.EMPTY
+        if (message == null || !Config.chatCopyButton || isDecorated(message)) return message;
+        String text = message.getString();
+        if (text.isEmpty()) return message;
+        Component button = Component.literal("[c]").withStyle(Style.EMPTY
                 .withColor(ChatFormatting.GRAY)
-                .withClickEvent(new ClickEvent.CopyToClipboard(plainText))
-                .withHoverEvent(new HoverEvent.ShowText(Component.literal(HOVER_TEXT))));
+                .withClickEvent(new ClickEvent.CopyToClipboard(text))
+                .withHoverEvent(new HoverEvent.ShowText(Component.literal("点击复制"))));
         return Component.empty().append(message).append(Component.literal(" ")).append(button);
     }
 
     private static boolean isDecorated(Component message) {
-        List<Component> siblings = message.getSiblings();
-        if (siblings.isEmpty()) {
-            return false;
-        }
+        var siblings = message.getSiblings();
+        if (siblings.isEmpty()) return false;
         Component last = siblings.getLast();
-        return LABEL.equals(last.getString())
+        return "[c]".equals(last.getString())
                 && last.getStyle().getClickEvent() instanceof ClickEvent.CopyToClipboard;
     }
 }
