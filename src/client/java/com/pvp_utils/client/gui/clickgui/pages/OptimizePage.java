@@ -38,6 +38,11 @@ public class OptimizePage extends BasePage {
                 .addSub(UiText.t("输入栏动画时间", "Input Fade Time"), "",
                         new SettingSlider(100.0, 900.0, "%.0fms", () -> (double) Config.betterChatInputFadeTime, v -> { Config.betterChatInputFadeTime = v.intValue(); Config.save(); }))));
 
+        modules.add(ModuleBindingIds.preserve(OptimizePage.class, 8, new SettingModule(
+                UiText.t("复制聊天消息", "Chat Copy Button"),
+                UiText.t("在每条聊天消息后显示 [c]，点击复制消息", "Show [c] after each chat message, click to copy it"),
+                new SettingToggle(() -> Config.chatCopyButton, v -> { Config.chatCopyButton = v; Config.save(); }))));
+
         modules.add(ModuleBindingIds.preserve(OptimizePage.class, 6, new SettingModule(
                 UiText.t("更好的标题", "Better Title"),
                 UiText.t("倾斜滚动切换与可选的字体、渐变和光晕", "Tilted scrolling transitions with optional fonts, gradients, and glow"),

@@ -81,6 +81,7 @@
     "EncryptedChatOutgoingMixin",
     "EncryptedChatListenerMixin",
     "EncryptedChatDisplayMixin",
+    "ChatCopyMixin",
     "TacticalPingMouseMixin",
     "ClientSuggestionProviderMixin",
     "ClientConnectionMixin",
