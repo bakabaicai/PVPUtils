@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Appends a clickable {@code [c]} button to chat messages. Clicking it copies the
- * original plain text of that message to the clipboard.
+ * plain text of the message as it is displayed.
  */
 public final class ChatCopyButton {
     public static final String LABEL = "[c]";
