@@ -34,14 +34,6 @@ public final class PluginCommand implements DotCommand {
                     ChatUtils.error(PluginFeedback.message(e.getMessage()));
                 }
             }
-            case "check" -> {
-                boolean started = manager.checkAsync(results -> {
-                    if (results.isEmpty()) ChatUtils.send(UiText.t("未找到插件", "No plugins found"));
-                    else results.forEach(ChatUtils::send);
-                });
-                ChatUtils.send(started ? UiText.t("插件安全审计已开始", "Plugin security audit started")
-                        : UiText.t("插件安全审计正在进行", "Plugin security audit is busy"));
-            }
             case "refresh" -> {
                 manager.refresh();
                 ChatUtils.send(UiText.t("插件数量：", "Plugins: ") + manager.plugins().size());
@@ -59,12 +51,10 @@ public final class PluginCommand implements DotCommand {
             default -> {
                 for (var plugin : manager.plugins()) {
                     ChatUtils.send(plugin.id() + " " + plugin.version() + " "
-                            + (plugin.auditing() ? UiText.t("审计中", "AUDITING")
-                            : plugin.pendingApproval() ? UiText.t("待审批", "REVIEW")
-                            : plugin.enabled() ? UiText.t("已启用", "ON") : UiText.t("已禁用", "OFF"))
+                            + (plugin.enabled() ? UiText.t("已启用", "ON") : UiText.t("已禁用", "OFF"))
                             + (plugin.error().isBlank() ? "" : " | " + plugin.error()));
                 }
-                ChatUtils.send(prefix + "plugins <check|screen|refresh|folder|enable|disable|reload>");
+                ChatUtils.send(prefix + "plugins <screen|refresh|folder|enable|disable|reload>");
             }
         }
     }
@@ -74,7 +64,7 @@ public final class PluginCommand implements DotCommand {
         String[] words = args.split("\\s+", 2);
         if (words.length == 2) return PluginManager.INSTANCE.plugins().stream().map(PluginManager.PluginInfo::id)
                 .filter(id -> id.startsWith(words[1])).toList();
-        return List.of("check", "screen", "refresh", "folder", "enable", "disable", "reload").stream()
+        return List.of("screen", "refresh", "folder", "enable", "disable", "reload").stream()
                 .filter(value -> value.startsWith(args)).toList();
     }
 }

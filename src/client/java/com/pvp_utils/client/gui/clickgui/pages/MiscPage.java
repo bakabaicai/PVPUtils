@@ -101,7 +101,9 @@ public class MiscPage extends BasePage {
                 .addSub(UiText.t("加密普通聊天内容", "Encrypt Public Chat"), "",
                         new SettingToggle(() -> Config.encryptPublicChat, value -> { Config.encryptPublicChat = value; Config.save(); }))
                 .addSub(UiText.t("加密私聊聊天内容", "Encrypt Private Chat"), "",
-                        new SettingToggle(() -> Config.encryptPrivateChat, value -> { Config.encryptPrivateChat = value; Config.save(); }));
+                        new SettingToggle(() -> Config.encryptPrivateChat, value -> { Config.encryptPrivateChat = value; Config.save(); }))
+                .addSub(UiText.t("公共加密聊天", "Public Encrypted Chat"), UiText.t("使用 /pc 发送，所有 PVPUtils 用户可见", "Send with /pc; visible to every PVPUtils user"),
+                        new SettingToggle(() -> Config.publicChat, value -> { Config.publicChat = value; Config.save(); }));
         encryptedChat.setBindingId(getClass().getName() + ".encrypted_chat");
         modules.add(encryptedChat);
     }
