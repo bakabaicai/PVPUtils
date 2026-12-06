@@ -13,6 +13,7 @@ import com.pvp_utils.client.modules.impl.Render.BetterChat.BetterChatLineProfile
 import com.pvp_utils.client.modules.impl.Render.BetterChat.BetterChatNewStyle;
 import com.pvp_utils.client.modules.impl.Render.BetterChat.BetterChatRenderState;
 import com.pvp_utils.client.modules.impl.Render.BetterChat.BetterChatTextRenderer;
+import com.pvp_utils.client.util.ChatCopyButton;
 import com.pvp_utils.client.modules.impl.Tool.NickHiderManager;
 import com.pvp_utils.client.render.chroma.ChromaDraw;
 import net.minecraft.client.GuiMessage;
@@ -141,7 +142,7 @@ public abstract class BetterChatChatMixin {
         if (message.tag() != null && message.tag().icon() != null) {
             available -= message.tag().icon().width + 6;
         }
-        return BetterChatTextRenderer.splitLines(message.content(), available);
+        return BetterChatTextRenderer.splitLines(ChatCopyButton.decorate(message.content()), available);
     }
 
     @Inject(method = "addMessageToDisplayQueue", at = @At("HEAD"))

@@ -14,7 +14,7 @@ public final class ChatCopyButton {
     public static Component decorate(Component message) {
         if (message == null || !Config.chatCopyButton || isDecorated(message)) return message;
         String text = message.getString();
-        if (text.isEmpty()) return message;
+        if (text.isBlank()) return message;
         Component button = Component.literal("[c]").withStyle(Style.EMPTY
                 .withColor(ChatFormatting.GRAY)
                 .withClickEvent(new ClickEvent.CopyToClipboard(text))
