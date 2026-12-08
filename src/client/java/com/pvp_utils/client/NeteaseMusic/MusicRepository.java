@@ -1,0 +1,375 @@
+package com.pvp_utils.client.NeteaseMusic;
+
+import com.pvp_utils.Config;
+import com.pvp_utils.PVPUtils;
+import com.pvp_utils.client.util.CredentialProtection;
+import net.fabricmc.loader.api.FabricLoader;
+import top.fpsmaster.music.AudioQuality;
+import top.fpsmaster.music.Lyric;
+import top.fpsmaster.music.MusicPlaylist;
+import top.fpsmaster.music.MusicSource;
+import top.fpsmaster.music.QQMusicApi;
+import top.fpsmaster.music.QQUserInfo;
+import top.fpsmaster.music.QrCode;
+import top.fpsmaster.music.QrLoginState;
+import top.fpsmaster.music.SongUrl;
+import top.fpsmaster.music.Track;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class MusicRepository {
+    private static final QQMusicApi QQ = new QQMusicApi();
+    private static final Object QQ_LOCK = new Object();
+    private static volatile NeteaseMusicApi.LoginSession qqSession;
+    private static String qqPendingKey;
+    private static long qqGeneration;
+
+    private MusicRepository() {
+    }
+
+    public static MusicSource source() {
+        return Config.musicSource;
+    }
+
+    public static String sourceName() {
+        return source() == MusicSource.QQ ? "QQ 音乐" : "网易云音乐";
+    }
+
+    public static boolean isLoggedIn() {
+        return isLoggedIn(source());
+    }
+
+    public static boolean isLoggedIn(MusicSource source) {
+        return source == MusicSource.QQ ? qqSession != null : NeteaseMusicApi.isLoggedIn();
+    }
+
+    public static boolean restoreSession(MusicSource source) {
+        if (source != MusicSource.QQ) return NeteaseMusicApi.restoreSession();
+        return restoreQqSession();
+    }
+
+    public static NeteaseMusicApi.LoginSession currentSession() {
+        return currentSession(source());
+    }
+
+    public static NeteaseMusicApi.LoginSession currentSession(MusicSource source) {
+        return source == MusicSource.QQ ? qqSession : NeteaseMusicApi.currentSession();
+    }
+
+    public static void cancelPendingLogin(MusicSource source) {
+        if (source != MusicSource.QQ) {
+            NeteaseMusicApi.cancelPendingLogin();
+            return;
+        }
+        synchronized (QQ_LOCK) {
+            qqGeneration++;
+            qqPendingKey = null;
+        }
+    }
+
+    public static void logout(MusicSource source) {
+        if (source != MusicSource.QQ) {
+            NeteaseMusicApi.logout();
+            return;
+        }
+        synchronized (QQ_LOCK) {
+            qqGeneration++;
+            qqPendingKey = null;
+            qqSession = null;
+            QQ.clearLogin();
+            try {
+                Files.deleteIfExists(qqSessionPath());
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    public static List<Song> search(String query, int limit, int offset) throws IOException, InterruptedException {
+        if (query == null || query.isBlank()) return List.of();
+        int count = Math.max(1, limit);
+        int start = Math.max(0, offset);
+        if (source() == MusicSource.QQ) {
+            try {
+                int page = start / count + 1;
+                List<Track> tracks = QqMusicSearch.search(query, count, page);
+                List<Song> result = new ArrayList<>();
+                int skip = start % count;
+                for (int i = skip; i < tracks.size(); i++) {
+                    result.add(trackToSong(tracks.get(i)));
+                }
+                return result;
+            } catch (Exception error) {
+                throw new IOException("QQ search failed", error);
+            }
+        }
+        return NeteaseMusicApi.search(query, limit, offset);
+    }
+
+    public static List<Song> getDailyRecommendSongs() throws IOException, InterruptedException {
+        if (source() == MusicSource.QQ) {
+            try {
+                List<Song> result = new ArrayList<>();
+                for (Track track : QQ.getToplist(26, 30)) {
+                    result.add(trackToSong(track));
+                }
+                return result;
+            } catch (Exception error) {
+                throw new IOException("Failed to get QQ toplist", error);
+            }
+        }
+        if (!isLoggedIn()) return List.of();
+        return NeteaseMusicApi.getDailyRecommendSongs();
+    }
+
+    public static List<Playlist> getRecommendedPlaylists() throws IOException, InterruptedException {
+        if (source() == MusicSource.QQ) {
+            try {
+                List<Playlist> result = new ArrayList<>();
+                for (MusicPlaylist playlist : QQ.getRecommendPlaylists(12)) {
+                    result.add(new Playlist(0L, playlist.getName(),
+                            playlist.getCoverUrl() == null ? "" : playlist.getCoverUrl(),
+                            0L, playlist.getTrackCount(), "", MusicSource.QQ, playlist.getId()));
+                }
+                return result;
+            } catch (Exception error) {
+                throw new IOException("Failed to get QQ playlists", error);
+            }
+        }
+        return NeteaseMusicApi.getRecommendedPlaylists();
+    }
+
+    public static List<Playlist> getUserPlaylists() throws IOException, InterruptedException {
+        if (source() == MusicSource.QQ) return List.of();
+        return NeteaseMusicApi.getUserPlaylists();
+    }
+
+    public static List<Song> getPlaylistDetail(Playlist playlist, int limit, int offset)
+            throws IOException, InterruptedException {
+        if (playlist == null) return List.of();
+        int start = Math.max(0, offset);
+        int count = Math.max(1, limit);
+        int requested = (int) Math.min(Integer.MAX_VALUE, (long) start + count);
+        if (playlist.source() == MusicSource.QQ) {
+            try {
+                List<Track> tracks = QQ.getPlaylistTracks(playlist.externalId(), requested);
+                List<Song> result = new ArrayList<>();
+                int end = Math.min(requested, tracks.size());
+                for (int i = start; i < end; i++) {
+                    result.add(trackToSong(tracks.get(i)));
+                }
+                return result;
+            } catch (Exception error) {
+                throw new IOException("Failed to get QQ playlist", error);
+            }
+        }
+        return NeteaseMusicApi.getPlaylistDetail(playlist.id(), limit, offset);
+    }
+
+    public static SongFile getSongFile(Song song) throws IOException, InterruptedException {
+        if (song == null) return new SongFile("", 0L);
+        if (song.source() != MusicSource.QQ) {
+            return NeteaseMusicApi.getSongFile(song.id());
+        }
+        try {
+            SongUrl url = QQ.getSongUrl(trackFromSong(song), AudioQuality.HIGH);
+            if (!url.getAvailable()) {
+                return new SongFile("", 0L);
+            }
+            return new SongFile(url.getUrl(), url.getSizeBytes());
+        } catch (Exception error) {
+            throw new IOException("Failed to get QQ song file", error);
+        }
+    }
+
+    public static List<LyricLine> getLyric(Song song) throws IOException, InterruptedException {
+        if (song == null || song.source() != MusicSource.QQ) {
+            return NeteaseMusicApi.getLyric(song == null ? -1L : song.id());
+        }
+        try {
+            Lyric lyric = QQ.getLyric(trackFromSong(song));
+            return lyricToLines(lyric);
+        } catch (Exception error) {
+            throw new IOException("Failed to get QQ lyric", error);
+        }
+    }
+
+    public static NeteaseMusicApi.QrLogin createQrLogin(MusicSource source) throws IOException, InterruptedException {
+        if (source != MusicSource.QQ) return NeteaseMusicApi.createQrLogin();
+        synchronized (QQ_LOCK) {
+            long generation = qqGeneration;
+            try {
+                QrCode qr = QQ.createQrCode();
+                String content = qr.getQrContent();
+                if (content == null || content.isBlank()) throw new IOException("QR content is empty");
+                synchronized (QQ_LOCK) {
+                    if (generation != qqGeneration) throw new IOException("QR login cancelled");
+                    qqPendingKey = qr.getKey();
+                }
+                return new NeteaseMusicApi.QrLogin(qr.getKey(), content, content);
+            } catch (Exception error) {
+                throw new IOException("Failed to create QQ QR login", error);
+            }
+        }
+    }
+
+    public static NeteaseMusicApi.QrLoginStatus checkQrLogin(MusicSource source, String key)
+            throws IOException, InterruptedException {
+        if (source != MusicSource.QQ) return NeteaseMusicApi.checkQrLogin(key);
+        if (key == null || key.isBlank()) throw new IOException("QR key is empty");
+        synchronized (QQ_LOCK) {
+            if (!key.equals(qqPendingKey)) return new NeteaseMusicApi.QrLoginStatus(-1, "QR login cancelled", null);
+        }
+        try {
+            QrLoginState state = QQ.checkQrCode(new QrCode(key, ""));
+            return switch (state) {
+                case CONFIRMED -> {
+                    NeteaseMusicApi.LoginSession session = refreshQqSession();
+                    if (session == null) yield new NeteaseMusicApi.QrLoginStatus(-1, "QQ login failed", null);
+                    synchronized (QQ_LOCK) {
+                        if (!key.equals(qqPendingKey)) yield new NeteaseMusicApi.QrLoginStatus(-1, "QR login cancelled", null);
+                        qqPendingKey = null;
+                        qqSession = session;
+                        saveQqSession(session);
+                    }
+                    yield new NeteaseMusicApi.QrLoginStatus(803, "QR login confirmed", session);
+                }
+                case SCANNED -> new NeteaseMusicApi.QrLoginStatus(802, "Waiting for confirmation", null);
+                case WAITING -> new NeteaseMusicApi.QrLoginStatus(801, "Waiting for scan", null);
+                case EXPIRED -> new NeteaseMusicApi.QrLoginStatus(800, "QR code expired", null);
+                default -> new NeteaseMusicApi.QrLoginStatus(-1, "QR login failed", null);
+            };
+        } catch (Exception error) {
+            throw new IOException("Failed to check QQ QR login", error);
+        }
+    }
+
+    private static boolean restoreQqSession() {
+        Path path = qqSessionPath();
+        if (!Files.isRegularFile(path)) return false;
+        synchronized (QQ_LOCK) {
+            try {
+                com.google.gson.JsonObject object = com.google.gson.JsonParser
+                        .parseString(Files.readString(path, StandardCharsets.UTF_8)).getAsJsonObject();
+                String musicid = string(object, "musicid");
+                String musicKey = string(object, "musicKey");
+                if (musicid.isBlank() || musicKey.isBlank()) return false;
+                if (!CredentialProtection.isProtected(musicKey)) {
+                    if (musicKey.startsWith("enc:")) return false;
+                    musicKey = CredentialProtection.protect(musicKey);
+                    object.addProperty("musicKey", musicKey);
+                    CredentialProtection.writeAtomically(path, object.toString());
+                }
+                QQ.setMusicid(musicid);
+                QQ.setMusicKey(CredentialProtection.unprotect(musicKey));
+                QQUserInfo info = null;
+                try {
+                    info = QQ.getUserInfo();
+                } catch (Exception ignored) {
+                }
+                NeteaseMusicApi.LoginSession session = info != null
+                        ? new NeteaseMusicApi.LoginSession(parseId(info.getMusicid()),
+                                info.getNickname() == null ? "" : info.getNickname(),
+                                info.getAvatarUrl() == null ? "" : info.getAvatarUrl(), "")
+                        : new NeteaseMusicApi.LoginSession(parseId(musicid), string(object, "nickname"),
+                                string(object, "avatarUrl"), "");
+                qqSession = session;
+                saveQqSession(session);
+                return true;
+            } catch (Exception error) {
+                PVPUtils.LOGGER.error("Cannot restore QQ music credentials", error);
+                QQ.clearLogin();
+                return false;
+            }
+        }
+    }
+
+    private static NeteaseMusicApi.LoginSession refreshQqSession() {
+        if (!QQ.getLoggedIn()) return null;
+        QQUserInfo info = QQ.getUserInfo();
+        if (info == null) {
+            return new NeteaseMusicApi.LoginSession(parseId(QQ.getMusicid()), "QQ用户", "", "");
+        }
+        return new NeteaseMusicApi.LoginSession(parseId(info.getMusicid()),
+                info.getNickname() == null ? "" : info.getNickname(),
+                info.getAvatarUrl() == null ? "" : info.getAvatarUrl(), "");
+    }
+
+    private static void saveQqSession(NeteaseMusicApi.LoginSession session) {
+        try {
+            Files.createDirectories(qqSessionPath().getParent());
+            com.google.gson.JsonObject object = new com.google.gson.JsonObject();
+            object.addProperty("uid", session.uid());
+            object.addProperty("nickname", session.nickname());
+            object.addProperty("avatarUrl", session.avatarUrl());
+            object.addProperty("musicid", QQ.getMusicid());
+            object.addProperty("musicKey", CredentialProtection.protect(QQ.getMusicKey()));
+            CredentialProtection.writeAtomically(qqSessionPath(), object.toString());
+        } catch (IOException error) {
+            PVPUtils.LOGGER.error("Cannot securely save QQ music credentials", error);
+        }
+    }
+
+    private static Path qqSessionPath() {
+        return FabricLoader.getInstance().getGameDir().resolve("PVPUtils").resolve("qq-music-session.json");
+    }
+
+    private static Song trackToSong(Track track) {
+        long id;
+        try {
+            id = Long.parseLong(track.getId());
+        } catch (RuntimeException ignored) {
+            id = Math.abs(track.getId().hashCode());
+        }
+        return new Song(track.getCoverUrl() == null ? "" : track.getCoverUrl(), track.getName(),
+                track.getArtists(), id, track.getDurationMs(), track.getSource(), track.getMid());
+    }
+
+    private static Track trackFromSong(Song song) {
+        return new Track(song.source(), Long.toString(song.id()), song.mid(), song.name(), song.artist(),
+                "", song.durationMs(), song.image(), false);
+    }
+
+    private static List<LyricLine> lyricToLines(Lyric lyric) {
+        List<LyricLine> result = new ArrayList<>();
+        for (top.fpsmaster.music.LyricLine line : lyric.getLines()) {
+            String text = line.getText() != null ? line.getText() : "";
+            String trans = line.getTranslation() != null ? line.getTranslation() : "";
+            if (line.isMetadata() || isInstrumentalPlaceholder(text)) continue;
+            List<LyricWord> words = new ArrayList<>();
+            for (top.fpsmaster.music.LyricWord word : line.getWords()) {
+                words.add(new LyricWord(word.getStartMs(), word.getDurationMs(), word.getText()));
+            }
+            result.add(new LyricLine(text, trans, line.getStartMs(), words));
+        }
+        return result;
+    }
+
+    private static boolean isInstrumentalPlaceholder(String text) {
+        if (text == null) return true;
+        String value = text.strip();
+        return value.isEmpty() || value.equals("纯音乐，请欣赏") || value.equals("纯音乐，请欣赏。")
+                || value.equals("Instrumental") || value.equals("No lyrics");
+    }
+
+    private static long parseId(String value) {
+        try {
+            return Long.parseLong(value);
+        } catch (RuntimeException ignored) {
+            return Math.abs(value == null ? 0 : value.hashCode());
+        }
+    }
+
+    private static String string(com.google.gson.JsonObject object, String name) {
+        if (object == null || !object.has(name) || object.get(name).isJsonNull()) return "";
+        try {
+            return object.get(name).getAsString();
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+}

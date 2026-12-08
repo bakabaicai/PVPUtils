@@ -36,6 +36,18 @@ final class PluginPlayerArguments {
             case "menuSnapshot" -> {
                 if (args.length > 1) throw new IllegalArgumentException("Invalid menu arguments");
             }
+            case "attack" -> {
+                count(args, 1);
+                integer(args, 0, Integer.MIN_VALUE, Integer.MAX_VALUE);
+            }
+            case "place" -> {
+                if (args.length < 4 || args.length > 5) throw new IllegalArgumentException("place requires x, y, z, face and optional hand");
+                for (int i = 0; i < 3; i++) integer(args, i, -30_000_000, 30_000_000);
+                integer(args, 3, 0, 5);
+                if (args.length == 5 && !Context.toString(args[4]).equals("main") && !Context.toString(args[4]).equals("off")) {
+                    throw new IllegalArgumentException("Hand must be main or off");
+                }
+            }
             case "click" -> {
                 count(args, 4);
                 integer(args, 1, 0, Integer.MAX_VALUE);

@@ -7,6 +7,7 @@ import com.goxr3plus.streamplayer.stream.StreamPlayer;
 import com.goxr3plus.streamplayer.stream.StreamPlayerEvent;
 import com.goxr3plus.streamplayer.stream.StreamPlayerListener;
 import net.fabricmc.loader.api.FabricLoader;
+import top.fpsmaster.music.MusicSource;
 
 import javax.sound.sampled.SourceDataLine;
 import javax.sound.sampled.FloatControl;
@@ -194,7 +195,7 @@ public final class MusicPlaybackService {
         downloads.execute(() -> {
             try {
                 if (revision != playbackRevision.get()) return;
-                SongFile songFile = NeteaseMusicApi.getSongFile(song.id());
+                SongFile songFile = MusicRepository.getSongFile(song);
                 if (revision != playbackRevision.get()) return;
                 if (!songFile.isPlayable()) throw new IllegalStateException("Song is unavailable");
                 Path cachedFile = cachePath(song);
@@ -320,7 +321,7 @@ public final class MusicPlaybackService {
 
     private void loadLyrics(Song song, long revision) {
         try {
-            List<LyricLine> loaded = List.copyOf(NeteaseMusicApi.getLyric(song.id()));
+            List<LyricLine> loaded = List.copyOf(MusicRepository.getLyric(song));
             executor.execute(() -> {
                 if (activeRevision != revision || currentSong != song) return;
                 synchronized (lyrics) {
@@ -838,7 +839,10 @@ public final class MusicPlaybackService {
     private static Path cachePath(Song song) throws Exception {
         Path cacheDir = cacheDirectory();
         Files.createDirectories(cacheDir);
-        return cacheDir.resolve(song.id() + ".mp3");
+        String name = song.source() == MusicSource.NETEASE
+                ? Long.toString(song.id())
+                : "qq-" + (song.mid() == null || song.mid().isBlank() ? song.id() : song.mid());
+        return cacheDir.resolve(name + ".mp3");
     }
 
     private static Path cacheDirectory() {

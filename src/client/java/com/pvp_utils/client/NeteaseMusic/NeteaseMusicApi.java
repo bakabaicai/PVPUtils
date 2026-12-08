@@ -461,7 +461,9 @@ public final class NeteaseMusicApi {
                 track.getName(),
                 track.getArtists(),
                 Long.parseLong(track.getId()),
-                track.getDurationMs()
+                track.getDurationMs(),
+                track.getSource(),
+                track.getMid()
         );
     }
 

@@ -37,7 +37,7 @@ public final class MusicLyricsView implements AutoCloseable {
     private boolean draggingProgress;
     private boolean draggingVolume;
     private boolean positioned;
-    private long songId = Long.MIN_VALUE;
+    private String songKey;
     private long lastFrameNanos;
     private long manualUntil;
     private String coverUrl;
@@ -106,9 +106,9 @@ public final class MusicLyricsView implements AutoCloseable {
         float delta = lastFrameNanos == 0L ? 1f / 60f : Math.min(0.1f, (now - lastFrameNanos) / 1_000_000_000f);
         lastFrameNanos = now;
         Song song = player.currentSong();
-        long currentSongId = song == null ? Long.MIN_VALUE : song.id();
-        if (currentSongId != songId) {
-            songId = currentSongId;
+        String currentSongKey = song == null ? null : song.key();
+        if (!java.util.Objects.equals(currentSongKey, songKey)) {
+            songKey = currentSongKey;
             previousBackground.close();
             MusicBlurredCover reusable = previousBackground;
             previousBackground = background;

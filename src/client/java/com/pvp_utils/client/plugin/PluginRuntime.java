@@ -41,7 +41,13 @@ public final class PluginRuntime implements AutoCloseable {
         default String worldStatus() {
             return "{\"allowed\":false,\"available\":false,\"projectionReady\":false,\"dimension\":null,\"frameId\":null}";
         }
-        default String worldEntities(double distance, int limit, Runnable budget) {
+        default String worldEntities(double distance, int limit, String type, Runnable budget) {
+            return "[]";
+        }
+        default String worldBlock(int x, int y, int z) {
+            return "null";
+        }
+        default String worldBlocks(double radius, String filter, int limit, Runnable budget) {
             return "[]";
         }
         default String worldProject(double x, double y, double z) {
@@ -179,7 +185,20 @@ public final class PluginRuntime implements AutoCloseable {
                     if (++worldQueries > 4) throw new ScriptLimitException("Too many world entity queries");
                     double distance = PluginWorldArguments.distance(args);
                     int limit = PluginWorldArguments.limit(args);
-                    return parse(context, host.worldEntities(distance, limit, () -> factory.check(context)));
+                    String type = PluginWorldArguments.entityType(args);
+                    return parse(context, host.worldEntities(distance, limit, type, () -> factory.check(context)));
+                });
+                function(world, "block", (context, args) -> {
+                    if (++worldQueries > 8) throw new ScriptLimitException("Too many world block queries");
+                    int[] position = PluginWorldArguments.block(args);
+                    return parse(context, host.worldBlock(position[0], position[1], position[2]));
+                });
+                function(world, "blocks", (context, args) -> {
+                    if (++worldQueries > 4) throw new ScriptLimitException("Too many world block queries");
+                    double radius = PluginWorldArguments.radius(args);
+                    String filter = PluginWorldArguments.filter(args);
+                    int limit = PluginWorldArguments.blockLimit(args);
+                    return parse(context, host.worldBlocks(radius, filter, limit, () -> factory.check(context)));
                 });
                 function(world, "project", (context, args) -> {
                     double[] point = PluginWorldArguments.point(args);
@@ -723,7 +742,8 @@ public final class PluginRuntime implements AutoCloseable {
             function(player, operation, (current, args) -> playerCall(current, token, operation, args, false));
         }
         for (String operation : List.of("setRotation", "setVelocity", "setSprinting", "jump",
-                "swing", "useItem", "stopUsingItem", "closeMenu", "attackTarget", "interactTarget")) {
+                "swing", "useItem", "stopUsingItem", "closeMenu", "attackTarget", "interactTarget",
+                "attack", "place")) {
             function(player, operation, (current, args) -> playerCall(current, token, operation, args, true));
         }
         Scriptable inventory = object(cx);
