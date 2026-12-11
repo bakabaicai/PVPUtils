@@ -35,10 +35,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.ArrayDeque;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.Future;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 public final class PluginManager {
@@ -52,24 +48,12 @@ public final class PluginManager {
     private Object currentLevel;
     private Canvas currentCanvas;
     private final List<ScreenRequest> screenRequests = new ArrayList<>();
-    private final PluginApprovalGate approvals = new PluginApprovalGate();
-    private final ArrayDeque<ApprovalDecision> approvalDecisions = new ArrayDeque<>();
-    private PluginApprovalGate.Request activeApproval;
-    private ConfirmationDialogScreen approvalDialog;
-    private final ArrayBlockingQueue<AuditResult> auditResults = new ArrayBlockingQueue<>(64);
-    private final ThreadPoolExecutor auditExecutor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
-            new ArrayBlockingQueue<>(64), task -> {
-                Thread thread = new Thread(task, "pvp-utils-plugin-audit");
-                thread.setDaemon(true);
-                return thread;
-            });
-    private boolean checking;
 
     private PluginManager() {
     }
 
     public record PluginInfo(String id, String name, String version, String description, String author,
-                             boolean enabled, String error, boolean auditing, boolean pendingApproval, List<String> findings) {
+                             boolean enabled, String error) {
     }
 
     public void initialize() {
@@ -141,8 +125,7 @@ public final class PluginManager {
             PluginManifest manifest = entry.manifest;
             result.add(new PluginInfo(entry.id, manifest == null ? entry.id : manifest.name(),
                     manifest == null ? "" : manifest.version(), manifest == null ? "" : manifest.description(),
-                    manifest == null ? "" : manifest.author(), entry.runtime != null, PluginFeedback.message(entry.error),
-                    entry.auditing, approvals.pending(entry.id), findingDetails(entry.report)));
+                    manifest == null ? "" : manifest.author(), entry.runtime != null, PluginFeedback.message(entry.error)));
         }
         return List.copyOf(result);
     }
@@ -253,9 +236,7 @@ public final class PluginManager {
     }
 
     public void refresh() {
-        clearApprovals();
         shutdownRuntimes();
-        auditResults.clear();
         plugins.clear();
         revision++;
         if (!PluginDirectory.ensureExists()) return;
@@ -292,7 +273,7 @@ public final class PluginManager {
     public void setEnabled(String id, boolean enabled) {
         Entry entry = plugins.get(id);
         if (entry == null || entry.manifest == null) return;
-        if (enabled && entry.runtime == null && !entry.auditing && !approvals.pending(id)) enable(entry);
+        if (enabled && entry.runtime == null) enable(entry);
         if (!enabled) disable(entry);
         enabledState.addProperty(id, entry.runtime != null);
         saveState();
@@ -302,7 +283,7 @@ public final class PluginManager {
     public void reload(String id) {
         Entry entry = plugins.get(id);
         if (entry == null || entry.manifest == null) return;
-        boolean wasEnabled = entry.runtime != null || entry.auditing || approvals.pending(id);
+        boolean wasEnabled = entry.runtime != null;
         disable(entry);
         try {
             PluginManifest updated = PluginManifest.read(entry.manifest.directory());
@@ -319,143 +300,13 @@ public final class PluginManager {
         revision++;
     }
 
-    public List<String> check() {
-        List<String> result = new ArrayList<>();
-        if (!PluginDirectory.ensureExists()) return List.of(UiText.t("插件目录创建失败", "Failed to create the plugin directory"));
-        try (var children = Files.list(PluginDirectory.path())) {
-            for (Path directory : children.filter(Files::isDirectory)
-                    .filter(path -> !path.getFileName().toString().startsWith(".")).sorted().limit(64).toList()) {
-                if (!Files.exists(directory.resolve("plugin.json"))) continue;
-                try {
-                    PluginSource source = PluginSource.read(PluginDirectory.path(), directory);
-                    PluginSecurityAudit.Report report = PluginSecurityAudit.audit(source.code(), source.manifest().entry().getFileName().toString());
-                    String status = report.failed() ? UiText.t(" 已阻止", " BLOCKED")
-                            : report.requiresApproval() ? UiText.t(" 待审批", " REVIEW") : UiText.t(" 通过", " OK");
-                    result.add(source.manifest().id() + status + (report.findings().isEmpty() ? ""
-                            : ": " + String.join("; ", findingDetails(report).stream().limit(4).toList())));
-                } catch (Exception e) {
-                    result.add(directory.getFileName() + UiText.t(" 错误：", " ERROR: ") + PluginFeedback.message(message(e)));
-                }
-            }
-        } catch (Exception e) {
-            result.add(UiText.t("扫描失败：", "SCAN ERROR: ") + PluginFeedback.message(message(e)));
-        }
-        return List.copyOf(result);
-    }
-
-    public boolean checkAsync(Consumer<List<String>> callback) {
-        if (checking) return false;
-        checking = true;
-        try {
-            auditExecutor.execute(() -> {
-                List<String> result;
-                try {
-                    result = check();
-                } catch (RuntimeException error) {
-                    result = List.of(UiText.t("扫描失败：", "SCAN ERROR: ") + PluginFeedback.message(message(error)));
-                }
-                List<String> completed = result;
-                Minecraft.getInstance().schedule(() -> {
-                    checking = false;
-                    callback.accept(completed);
-                });
-            });
-            return true;
-        } catch (RuntimeException error) {
-            checking = false;
-            return false;
-        }
-    }
-
-    private static List<String> findingDetails(PluginSecurityAudit.Report report) {
-        if (report == null) return List.of();
-        return report.findings().stream().map(finding -> "[" + finding.ruleId() + ":" + finding.line() + "] "
-                + UiText.t(finding.descriptionZh(), finding.descriptionEn())).toList();
-    }
-
     private static String displayText(String text) {
         String clean = text.replaceAll("[\\p{Cntrl}\\p{Cf}]", " ").strip();
         return clean.substring(0, Math.min(160, clean.length()));
     }
 
     private boolean dialogOpen(Minecraft client) {
-        return client.screen instanceof ConfirmationDialogScreen || activeApproval != null;
-    }
-
-    private void clearApprovals() {
-        approvals.clear();
-        approvalDecisions.clear();
-    }
-
-    private void showNextApproval(Minecraft client) {
-        if (activeApproval != null && (!approvals.current(activeApproval) || client.screen != approvalDialog)) {
-            approvals.cancel(activeApproval);
-            if (client.screen == approvalDialog) approvalDialog.onClose();
-            activeApproval = null;
-            approvalDialog = null;
-        }
-        if (activeApproval != null || client.getOverlay() != null || !canShowApproval(client.screen)) return;
-        PluginApprovalGate.Request request = approvals.next();
-        if (request == null) return;
-        PluginManifest manifest = request.source().manifest();
-        List<String> details = new ArrayList<>();
-        details.add(UiText.t("插件：", "Plugin: ") + manifest.id() + " · " + displayText(manifest.name())
-                + " (" + displayText(manifest.version()) + ")");
-        details.addAll(findingDetails(request.report()));
-        Screen parent = client.screen;
-        if (parent instanceof PluginScreen screen) parent = screen.parent();
-        activeApproval = request;
-        approvalDialog = new ConfirmationDialogScreen(parent,
-                UiText.t("检测到安全风险，请手动审批。", "Security risk detected. Manual approval required."),
-                UiText.t("你当前正在启用的插件疑似存在安全风险，启用后有可能会使游戏角色无法操作、游戏闪退、电脑文件内容被破坏等，若你执意要启动该插件，请点击下方按钮进行审批",
-                        "The plugin you are enabling may pose security risks, including loss of player control, game crashes, or damage to files on your computer. If you still wish to start it, use the button below to approve it."),
-                UiText.t("注：该识别并非100%准确，若其为误报，请忽略本提示",
-                        "Note: Detection is not 100% accurate. If this is a false positive, you may disregard this warning."),
-                UiText.t("禁用插件", "Disable plugin"), UiText.t("启用插件", "Enable plugin"), details,
-                approved -> approvalDecisions.addLast(new ApprovalDecision(request, approved)));
-        screenRequests.clear();
-        client.setScreen(approvalDialog);
-    }
-
-    private static boolean canShowApproval(Screen screen) {
-        return screen == null || screen instanceof TitleScreen || screen instanceof PauseScreen
-                || screen instanceof PVPUtilsMainUI || screen instanceof NewSettingsScreen
-                || screen instanceof SettingsScreen || screen instanceof PluginScreen;
-    }
-
-    private void processApprovalDecisions() {
-        while (!approvalDecisions.isEmpty()) {
-            ApprovalDecision decision = approvalDecisions.removeFirst();
-            PluginApprovalGate.Request request = decision.request();
-            if (activeApproval == request) {
-                activeApproval = null;
-                approvalDialog = null;
-            }
-            if (!approvals.current(request)) continue;
-            Entry entry = plugins.get(request.id());
-            if (entry == null || entry.manifest == null) {
-                approvals.cancel(request.id());
-                continue;
-            }
-            if (!decision.approved()) {
-                disable(entry);
-                enabledState.addProperty(entry.id, false);
-                saveState();
-                revision++;
-                continue;
-            }
-            try {
-                PluginSource latest = readSource(entry);
-                if (approvals.approve(request, latest)) {
-                    entry.manifest = request.source().manifest();
-                    start(entry, request.source());
-                } else {
-                    enable(entry);
-                }
-            } catch (Exception | PluginRuntime.ScriptLimitException e) {
-                fail(entry, e);
-            }
-        }
+        return client.screen instanceof ConfirmationDialogScreen;
     }
 
     private void queueScreen(Entry entry, String operation, String id) {
@@ -472,9 +323,6 @@ public final class PluginManager {
 
     public void prepareTick() {
         Minecraft client = Minecraft.getInstance();
-        processApprovalDecisions();
-        if (!dialogOpen(client) && client.getOverlay() == null) processAuditResults();
-        showNextApproval(client);
         if (dialogOpen(client)) {
             screenRequests.clear();
             return;
@@ -549,77 +397,22 @@ public final class PluginManager {
         }
     }
 
-    private void enable(Entry entry) {
-        entry.error = "";
-        entry.report = null;
-        entry.auditing = true;
-        long ticket = ++entry.auditTicket;
-        enabledState.addProperty(entry.id, false);
-        saveState();
-        revision++;
-        Path root = PluginDirectory.path();
-        Path directory = entry.manifest.directory();
-        String id = entry.id;
-        try {
-            auditExecutor.purge();
-            entry.auditTask = auditExecutor.submit(() -> {
-                AuditResult result;
-                try {
-                    PluginSource source = PluginSource.read(root, directory);
-                    if (!source.manifest().id().equals(id)) throw new IOException("Plugin id changed; refresh the plugin list");
-                    PluginSecurityAudit.Report report = PluginSecurityAudit.audit(source.code(), source.manifest().entry().getFileName().toString());
-                    result = new AuditResult(entry, ticket, source, report, null);
-                } catch (Exception error) {
-                    result = new AuditResult(entry, ticket, null, null, error);
-                }
-                if (!Thread.currentThread().isInterrupted()) {
-                    try {
-                        auditResults.put(result);
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                    }
-                }
-            });
-        } catch (RuntimeException e) {
-            fail(entry, e);
-        }
-    }
-
-    private void processAuditResults() {
-        for (int count = 0; count < 2; count++) {
-            AuditResult result = auditResults.poll();
-            if (result == null) return;
-            Entry entry = result.entry();
-            if (plugins.get(entry.id) != entry || !entry.auditing || entry.auditTicket != result.ticket()) continue;
-            entry.auditing = false;
-            entry.auditTask = null;
-            try {
-                if (result.error() != null) throw result.error();
-                PluginSource source = result.source();
-                entry.manifest = source.manifest();
-                entry.report = result.report();
-                revision++;
-                if (entry.report.failed()) {
-                    throw new IOException(UiText.t("安全审计未完成，已阻止启用：", "Security audit incomplete; activation blocked: ")
-                            + String.join("; ", findingDetails(entry.report)));
-                }
-                if (!source.fingerprint().equals(readSource(entry).fingerprint())) {
-                    enable(entry);
-                } else if (entry.report.requiresApproval()) {
-                    approvals.submit(source, entry.report);
-                } else {
-                    start(entry, source);
-                }
-            } catch (Exception | PluginRuntime.ScriptLimitException error) {
-                fail(entry, error);
-            }
-        }
-    }
-
     private PluginSource readSource(Entry entry) throws IOException {
         PluginSource source = PluginSource.read(PluginDirectory.path(), entry.manifest.directory());
         if (!source.manifest().id().equals(entry.id)) throw new IOException("Plugin id changed; refresh the plugin list");
         return source;
+    }
+
+    private void enable(Entry entry) {
+        entry.error = "";
+        enabledState.addProperty(entry.id, false);
+        saveState();
+        revision++;
+        try {
+            start(entry, readSource(entry));
+        } catch (Exception | PluginRuntime.ScriptLimitException error) {
+            fail(entry, error);
+        }
     }
 
     private void start(Entry entry, PluginSource source) throws Exception {
@@ -658,12 +451,6 @@ public final class PluginManager {
     }
 
     private void disable(Entry entry) {
-        approvals.cancel(entry.id);
-        entry.auditing = false;
-        entry.auditTicket++;
-        if (entry.auditTask != null) entry.auditTask.cancel(true);
-        entry.auditTask = null;
-        auditResults.removeIf(result -> result.entry() == entry);
         PluginRuntime runtime = entry.runtime;
         entry.runtime = null;
         screenRequests.removeIf(request -> request.plugin.equals(entry.id));
@@ -685,10 +472,7 @@ public final class PluginManager {
     }
 
     public void close() {
-        clearApprovals();
         shutdownRuntimes();
-        auditExecutor.shutdownNow();
-        auditResults.clear();
         currentLevel = null;
         world.clear();
     }
@@ -719,13 +503,9 @@ public final class PluginManager {
         private PluginRuntime runtime;
         private GameHost host;
         private String error = "";
-        private PluginSecurityAudit.Report report;
         private boolean screensSuppressed;
         private long screenWindow;
         private int screenActions;
-        private boolean auditing;
-        private long auditTicket;
-        private Future<?> auditTask;
 
         private Entry(String id) {
             this.id = id;
@@ -787,8 +567,18 @@ public final class PluginManager {
         }
 
         @Override
-        public String worldEntities(double distance, int limit, Runnable budget) {
-            return canReadWorld() ? world.entities(distance, limit, budget) : "[]";
+        public String worldEntities(double distance, int limit, String type, Runnable budget) {
+            return canReadWorld() ? world.entities(distance, limit, type, budget) : "[]";
+        }
+
+        @Override
+        public String worldBlock(int x, int y, int z) {
+            return canReadWorld() ? world.block(x, y, z) : "null";
+        }
+
+        @Override
+        public String worldBlocks(double radius, String filter, int limit, Runnable budget) {
+            return canReadWorld() ? world.blocks(radius, filter, limit, budget) : "[]";
         }
 
         @Override
@@ -938,11 +728,6 @@ public final class PluginManager {
     }
 
     private record ScreenRequest(String plugin, String operation, String id) {}
-
-    private record ApprovalDecision(PluginApprovalGate.Request request, boolean approved) {}
-
-    private record AuditResult(Entry entry, long ticket, PluginSource source, PluginSecurityAudit.Report report,
-                               Exception error) {}
 
     private static int color(Object[] args, int index) {
         String value = PluginRuntime.string(args, index);

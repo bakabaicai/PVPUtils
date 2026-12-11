@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class NeteaseMusicCovers {
     public static final int TEXTURE_SIZE = 256;
     private static final int MAX_CACHED_COVERS = 200;
+    private static final CoverTexture INVALID = new CoverTexture();
 
     private static final ExecutorService IO = Executors.newCachedThreadPool(runnable -> {
         Thread thread = new Thread(runnable, "PVPUtils-NeteaseCover");
@@ -53,7 +54,7 @@ public final class NeteaseMusicCovers {
         if (url == null || url.isBlank()) {
             return null;
         }
-        CoverTexture cover = CACHE.computeIfAbsent(url, NeteaseMusicCovers::request);
+        CoverTexture cover = cached(url);
         requestMinecraftTexture(cover);
         return cover.location;
     }
@@ -62,14 +63,14 @@ public final class NeteaseMusicCovers {
         if (url == null || url.isBlank()) {
             return null;
         }
-        return CACHE.computeIfAbsent(url, NeteaseMusicCovers::request).skiaImage;
+        return cached(url).skiaImage;
     }
 
     public static int accentColor(String url, int fallback) {
         if (url == null || url.isBlank()) {
             return fallback | 0xFF000000;
         }
-        CoverTexture cover = CACHE.computeIfAbsent(url, NeteaseMusicCovers::request);
+        CoverTexture cover = cached(url);
         if (!cover.accentResolved && !cover.failed) {
             requestAccentColor(cover);
         }
@@ -81,7 +82,7 @@ public final class NeteaseMusicCovers {
         if (url == null || url.isBlank()) {
             return;
         }
-        CACHE.computeIfAbsent(url, NeteaseMusicCovers::request);
+        cached(url);
     }
 
     public static void clear() {
@@ -113,8 +114,23 @@ public final class NeteaseMusicCovers {
         }
     }
 
-    private static CoverTexture request(String url) {
+    private static CoverTexture cached(String url) {
+        String normalized = MusicImageUrls.normalize(url);
+        if (normalized.isEmpty()) {
+            return INVALID;
+        }
+        return CACHE.compute(normalized, (key, previous) -> {
+            if (previous == null) return request(key, 1);
+            if (previous.failed && previous.attempt < 3) {
+                return request(key, previous.attempt + 1);
+            }
+            return previous;
+        });
+    }
+
+    private static CoverTexture request(String url, int attempt) {
         CoverTexture cover = new CoverTexture();
+        cover.attempt = attempt;
         CompletableFuture.supplyAsync(() -> load(url), IO).whenComplete((loaded, throwable) -> {
             if (throwable != null || loaded == null) {
                 cover.failed = true;
@@ -136,7 +152,8 @@ public final class NeteaseMusicCovers {
         try {
             byte[] bytes = url.startsWith("data:image/") ? decodeDataImage(url) : NeteaseMusicApi.getBytes(url);
             Image image = Image.makeFromEncoded(bytes);
-            return image == null ? null : new LoadedCover(bytes, image);
+            if (image == null) throw new IllegalArgumentException("Unsupported image");
+            return new LoadedCover(bytes, image);
         } catch (Exception ignored) {
             return null;
         }
@@ -233,6 +250,7 @@ public final class NeteaseMusicCovers {
         private volatile Image skiaImage;
         private volatile byte[] encoded;
         private volatile boolean failed;
+        private int attempt;
         private volatile int accentColor;
         private volatile boolean accentRequested;
         private volatile boolean accentResolved;

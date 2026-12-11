@@ -8,7 +8,9 @@ import com.pvp_utils.client.render.chroma.world.ChromaWorld;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -21,6 +23,8 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.Set;
+import java.util.HashSet;
 
 final class PluginWorldBridge {
     private static final int MAX_ENTITIES = 128;
@@ -35,6 +39,7 @@ final class PluginWorldBridge {
     private LocalPlayer player;
     private ChromaWorld.ProjectionFrame frame;
     private List<Candidate> nearest;
+    private String nearestType;
     private boolean failed;
 
     void tick() {
@@ -51,6 +56,7 @@ final class PluginWorldBridge {
 
     private void invalidate() {
         nearest = null;
+        nearestType = null;
         frame = null;
         failed = false;
         responses.clear();
@@ -84,14 +90,15 @@ final class PluginWorldBridge {
         return result.toString();
     }
 
-    String entities(double distance, int limit, Runnable budget) {
+    String entities(double distance, int limit, String type, Runnable budget) {
         if (!synchronize()) return "[]";
         distance = Math.clamp(distance, 1, 512);
         limit = Math.clamp(limit, 1, MAX_ENTITIES);
-        Query query = new Query(distance, limit);
+        type = type == null ? "" : type;
+        Query query = new Query(distance, limit, type);
         String cached = responses.get(query);
         if (cached != null) return cached;
-        select(budget);
+        select(type, budget);
         JsonArray result = new JsonArray();
         double squared = distance * distance;
         for (Candidate candidate : nearest) {
@@ -99,6 +106,7 @@ final class PluginWorldBridge {
             if (candidate.distanceSquared() > squared || result.size() >= limit) break;
             Entity entity = candidate.entity();
             if (entity.isRemoved() || entity.isInvisibleTo(player)) continue;
+            if (!type.isEmpty() && !type.equals(entityType(entity))) continue;
             JsonObject data = projected.get(entity);
             if (data == null) {
                 data = snapshot(candidate);
@@ -144,9 +152,9 @@ final class PluginWorldBridge {
         return data;
     }
 
-    private void select(Runnable budget) {
+    private void select(String type, Runnable budget) {
         if (failed) throw new PluginRuntime.ScriptLimitException("World entity scan exceeds limit");
-        if (nearest != null) return;
+        if (nearest != null && type.equals(nearestType)) return;
         PriorityQueue<Candidate> selected = new PriorityQueue<>(MAX_ENTITIES, NEAREST.reversed());
         float playerTick = partialTick(player);
         double px = interpolate(player.xOld, player.getX(), playerTick);
@@ -162,6 +170,7 @@ final class PluginWorldBridge {
                     if (System.nanoTime() - deadline >= 0) throw new PluginRuntime.ScriptLimitException("World entity scan exceeds limit");
                 }
                 if (entity == player || entity.isRemoved() || entity.isSpectator() || entity.isInvisibleTo(player)) continue;
+                if (!type.isEmpty() && !type.equals(entityType(entity))) continue;
                 float partialTick = partialTick(entity);
                 double x = interpolate(entity.xOld, entity.getX(), partialTick);
                 double y = interpolate(entity.yOld, entity.getY(), partialTick);
@@ -183,6 +192,7 @@ final class PluginWorldBridge {
             List<Candidate> ordered = new ArrayList<>(selected);
             ordered.sort(NEAREST);
             nearest = List.copyOf(ordered);
+            nearestType = type;
         } catch (PluginRuntime.ScriptLimitException error) {
             failed = true;
             throw error;
@@ -264,6 +274,54 @@ final class PluginWorldBridge {
     private record Candidate(Entity entity, double x, double y, double z, float partialTick, double distanceSquared) {
     }
 
-    private record Query(double distance, int limit) {
+    String block(int x, int y, int z) {
+        if (!synchronize()) return "null";
+        BlockPos position = new BlockPos(x, y, z);
+        if (!level.isInWorldBounds(position) || !level.hasChunkAt(position)) return "null";
+        return blockData(position, BuiltInRegistries.BLOCK.getKey(level.getBlockState(position).getBlock()).toString()).toString();
+    }
+
+    String blocks(double radius, String filter, int limit, Runnable budget) {
+        if (!synchronize()) return "[]";
+        int range = (int) Math.clamp(Math.floor(radius), 1, 32);
+        limit = Math.clamp(limit, 1, 4096);
+        Set<String> ids = new HashSet<>();
+        if (filter != null) {
+            for (String id : filter.split(",")) {
+                if (!id.isBlank()) ids.add(id.strip());
+            }
+        }
+        BlockPos center = player.blockPosition();
+        JsonArray result = new JsonArray();
+        int scanned = 0;
+        for (BlockPos position : BlockPos.betweenClosed(center.offset(-range, -range, -range), center.offset(range, range, range))) {
+            if ((scanned++ & 255) == 0) budget.run();
+            if (result.size() >= limit) break;
+            if (!level.isInWorldBounds(position) || !level.hasChunkAt(position)) continue;
+            BlockState state = level.getBlockState(position);
+            String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            if (!ids.isEmpty() && !ids.contains(id)) continue;
+            result.add(blockData(position.immutable(), id));
+        }
+        return result.toString();
+    }
+
+    private static JsonObject blockData(BlockPos position, String id) {
+        JsonObject data = new JsonObject();
+        data.addProperty("x", position.getX());
+        data.addProperty("y", position.getY());
+        data.addProperty("z", position.getZ());
+        data.addProperty("id", id);
+        return data;
+    }
+
+    private static String entityType(Entity entity) {
+        if (entity instanceof Player) return "player";
+        if (entity instanceof LivingEntity) return "mob";
+        if (entity instanceof ItemEntity) return "item";
+        return "other";
+    }
+
+    private record Query(double distance, int limit, String type) {
     }
 }

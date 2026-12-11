@@ -1,5 +1,6 @@
 package com.pvp_utils.client.plugin;
 
+import org.mozilla.javascript.Context;
 import org.mozilla.javascript.NativeArray;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
@@ -10,8 +11,53 @@ final class PluginWorldArguments {
     }
 
     static double distance(Object[] args) {
-        if (args.length > 2) throw new IllegalArgumentException("entities accepts at most two arguments");
+        if (args.length > 3) throw new IllegalArgumentException("entities accepts at most three arguments");
         return args.length == 0 || args[0] == Undefined.instance ? 64 : Math.clamp(number(args[0]), 1, 512);
+    }
+
+    static String entityType(Object[] args) {
+        if (args.length < 3 || args[2] == Undefined.instance) return "";
+        String type = Context.toString(args[2]);
+        if (!type.isEmpty() && !type.equals("player") && !type.equals("mob")
+                && !type.equals("item") && !type.equals("other")) {
+            throw new IllegalArgumentException("Entity type must be player, mob, item or other");
+        }
+        return type;
+    }
+
+    static int[] block(Object[] args) {
+        if (args.length != 3) throw new IllegalArgumentException("block requires three coordinates");
+        return new int[]{blockCoordinate(args[0]), blockCoordinate(args[1]), blockCoordinate(args[2])};
+    }
+
+    private static int blockCoordinate(Object value) {
+        double number = coordinate(value);
+        if (number != Math.rint(number)) throw new IllegalArgumentException("Block coordinate must be an integer");
+        return (int) number;
+    }
+
+    static double radius(Object[] args) {
+        if (args.length == 0 || args[0] == Undefined.instance) return 16;
+        return Math.clamp(number(args[0]), 1, 32);
+    }
+
+    static String filter(Object[] args) {
+        if (args.length < 2 || args[1] == Undefined.instance) return "";
+        String raw = Context.toString(args[1]).strip();
+        if (raw.isEmpty()) return "";
+        String[] ids = raw.split(",");
+        if (ids.length > 64) throw new IllegalArgumentException("Too many block ids");
+        for (String id : ids) {
+            if (!id.strip().matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) throw new IllegalArgumentException("Invalid block id");
+        }
+        return raw;
+    }
+
+    static int blockLimit(Object[] args) {
+        if (args.length < 3 || args[2] == Undefined.instance) return 512;
+        double value = number(args[2]);
+        if (value != Math.rint(value)) throw new IllegalArgumentException("Block limit must be an integer");
+        return (int) Math.clamp(value, 1, 4096);
     }
 
     static int limit(Object[] args) {
