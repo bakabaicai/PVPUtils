@@ -3,7 +3,6 @@ package com.pvp_utils.client.NeteaseMusic;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.pvp_utils.PVPUtils;
 import top.fpsmaster.music.MusicSource;
 
 import java.io.IOException;
@@ -61,7 +60,6 @@ final class QqMusicPlaylists {
                                          LinkedHashMap<String, Playlist> result, Consumer<List<Playlist>> update)
             throws InterruptedException {
         String user = URLEncoder.encode(musicid, StandardCharsets.UTF_8);
-        String category = collected ? "collected" : "created";
         try {
             for (int offset = 0; offset < 2000; offset += 100) {
                 String url = collected
@@ -75,15 +73,12 @@ final class QqMusicPlaylists {
                 JsonArray list = array(data, collected ? "cdlist" : "disslist");
                 synchronized (result) {
                     add(result, list, collected ? "" : text(data, "hostname"));
-                    PVPUtils.LOGGER.info("[Music] QQ playlists page category={} offset={} received={} total={}",
-                            category, offset, list.size(), result.size());
                     update.accept(List.copyOf(result.values()));
                 }
                 if (list.size() < 100) break;
             }
             return null;
         } catch (IOException error) {
-            PVPUtils.LOGGER.warn("[Music] QQ playlists failed category={} error={}", category, MusicDiagnostics.failure(error));
             return error;
         }
     }
@@ -96,17 +91,7 @@ final class QqMusicPlaylists {
                 .header("Cookie", "uin=" + musicid + "; qqmusic_uin=" + musicid
                         + "; qm_keyst=" + musicKey + "; qqmusic_key=" + musicKey)
                 .GET().build();
-        long started = System.nanoTime();
-        HttpResponse<String> response;
-        try {
-            response = HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        } catch (IOException | InterruptedException error) {
-            PVPUtils.LOGGER.warn("[Music] QQ HTTP failed target={} durationMs={} error={}",
-                    MusicDiagnostics.target(url), MusicDiagnostics.milliseconds(started), MusicDiagnostics.failure(error));
-            throw error;
-        }
-        PVPUtils.LOGGER.info("[Music] QQ HTTP target={} status={} durationMs={}",
-                MusicDiagnostics.target(url), response.statusCode(), MusicDiagnostics.milliseconds(started));
+        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("QQ playlists HTTP " + response.statusCode());
         }
@@ -121,7 +106,6 @@ final class QqMusicPlaylists {
             JsonObject root = JsonParser.parseString(body).getAsJsonObject();
             String code = text(root, "code");
             if (!code.equals("0")) {
-                PVPUtils.LOGGER.warn("[Music] QQ API rejected target={} code={}", MusicDiagnostics.target(url), code);
                 throw new IOException("QQ playlists code=" + code);
             }
             return root;

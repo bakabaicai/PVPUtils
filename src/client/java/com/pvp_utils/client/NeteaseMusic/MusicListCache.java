@@ -1,7 +1,5 @@
 package com.pvp_utils.client.NeteaseMusic;
 
-import com.pvp_utils.PVPUtils;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,13 +11,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 final class MusicListCache<K, T> {
-    private final String name;
     private final long lifetimeNanos;
     private final int capacity;
     private final Map<K, Entry<T>> entries = new LinkedHashMap<>(16, 0.75f, true);
 
-    MusicListCache(String name, long lifetimeSeconds, int capacity) {
-        this.name = name;
+    MusicListCache(long lifetimeSeconds, int capacity) {
         this.lifetimeNanos = TimeUnit.SECONDS.toNanos(lifetimeSeconds);
         this.capacity = capacity;
     }
@@ -39,7 +35,6 @@ final class MusicListCache<K, T> {
             if (!force && entry.pending == null && entry.cached != null && System.nanoTime() < entry.expiresAt) {
                 pending = null;
                 load = false;
-                PVPUtils.LOGGER.info("[Music] playlist cache hit kind={} count={}", name, entry.cached.size());
             } else {
                 load = entry.pending == null;
                 if (load) {
@@ -48,8 +43,6 @@ final class MusicListCache<K, T> {
                 }
                 pending = entry.pending;
                 entry.listeners.add(subscription);
-                PVPUtils.LOGGER.info("[Music] playlist request kind={} action={} force={}",
-                        name, load ? "load" : "join", force);
                 trim();
             }
         }
@@ -138,8 +131,7 @@ final class MusicListCache<K, T> {
             subscription.delivered = version;
             try {
                 subscription.update.accept(snapshot);
-            } catch (RuntimeException error) {
-                PVPUtils.LOGGER.warn("[Music] playlist update failed kind={} error={}", name, MusicDiagnostics.failure(error));
+            } catch (RuntimeException ignored) {
             }
         }
     }

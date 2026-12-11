@@ -1,7 +1,6 @@
 package com.pvp_utils.client.NeteaseMusic;
 
 import com.pvp_utils.Config;
-import com.pvp_utils.PVPUtils;
 import com.pvp_utils.client.render.chroma.ChromaScreen;
 import top.fpsmaster.music.MusicSource;
 import io.github.humbleui.skija.Canvas;
@@ -123,7 +122,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         restoring = true;
         int serial = ++accountSerial;
         MusicSource source = Config.musicSource;
-        async("restore-session:" + source, () -> MusicRepository.restoreSession(source)).whenComplete((loggedIn, error) ->
+        async(() -> MusicRepository.restoreSession(source)).whenComplete((loggedIn, error) ->
                 minecraft.execute(() -> {
                     if (!attached || closing || serial != accountSerial) return;
                     restoring = false;
@@ -964,7 +963,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         int serial = ++accountSerial;
         MusicSource source = Config.musicSource;
         if (page == Page.HOME) loading = true;
-        async("recommended-playlists:" + source, () -> MusicRepository.getRecommendedPlaylists(source, force, cached -> minecraft.execute(() -> {
+        async(() -> MusicRepository.getRecommendedPlaylists(source, force, cached -> minecraft.execute(() -> {
             if (!attached || closing || serial != accountSerial) return;
             recommendations.clear();
             recommendations.addAll(cached);
@@ -980,7 +979,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
             recommendations.clear();
             recommendations.addAll(result);
         }));
-        async("user-playlists:" + source, () -> MusicRepository.getUserPlaylists(source, force, partial -> minecraft.execute(() -> {
+        async(() -> MusicRepository.getUserPlaylists(source, force, partial -> minecraft.execute(() -> {
             if (!attached || closing || serial != accountSerial) return;
             library.clear();
             library.addAll(partial);
@@ -1003,7 +1002,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         songs.clear();
         loading = true;
         int serial = requestSerial;
-        async("search:" + Config.musicSource, () -> MusicRepository.search(query, 30, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> MusicRepository.search(query, 30, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loading = false;
             if (error != null) {
@@ -1024,7 +1023,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         songs.clear();
         loading = true;
         int serial = requestSerial;
-        async("daily-songs:" + Config.musicSource, MusicRepository::getDailyRecommendSongs).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(MusicRepository::getDailyRecommendSongs).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loading = false;
             if (error != null) status = message(error);
@@ -1038,7 +1037,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         songs.clear();
         loading = true;
         int serial = requestSerial;
-        async("playlist-tracks:" + entry.source(), () -> MusicRepository.getPlaylistDetail(entry, 80, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> MusicRepository.getPlaylistDetail(entry, 80, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loading = false;
             if (error != null) {
@@ -1060,7 +1059,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         Playlist source = playlist;
         String query = heading;
         boolean playlistPage = page == Page.PLAYLIST;
-        async("load-more:" + Config.musicSource, () -> playlistPage ? MusicRepository.getPlaylistDetail(source, limit, offset)
+        async(() -> playlistPage ? MusicRepository.getPlaylistDetail(source, limit, offset)
                 : MusicRepository.search(query, limit, offset)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loadingMore = false;
@@ -1101,7 +1100,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         qrCode = 0;
         qrStatus = tr("正在生成二维码", "Creating QR code");
         MusicSource source = Config.musicSource;
-        async("create-login-qr:" + source, () -> MusicRepository.createQrLogin(source)).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> MusicRepository.createQrLogin(source)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!attached || closing || serial != qrSerial) return;
             if (error != null) {
                 qrBusy = false;
@@ -1276,25 +1275,12 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         return Math.max(0, Math.min(1, value));
     }
 
-    private static <T> CompletableFuture<T> async(String operation, CheckedTask<T> task) {
-        int id = MusicDiagnostics.nextId();
-        long queued = System.nanoTime();
-        PVPUtils.LOGGER.info("[Music] request queued id={} operation={}", id, operation);
+    private static <T> CompletableFuture<T> async(CheckedTask<T> task) {
         return CompletableFuture.supplyAsync(() -> {
-            long started = System.nanoTime();
-            PVPUtils.LOGGER.info("[Music] request started id={} operation={} queueMs={}",
-                    id, operation, MusicDiagnostics.milliseconds(queued));
             try {
-                T result = task.get();
-                PVPUtils.LOGGER.info("[Music] request completed id={} operation={} durationMs={} count={} missingCovers={}",
-                        id, operation, MusicDiagnostics.milliseconds(started),
-                        result instanceof java.util.Collection<?> collection ? collection.size() : -1,
-                        MusicDiagnostics.missingCovers(result));
-                return result;
+                return task.get();
             } catch (Exception error) {
                 if (error instanceof InterruptedException) Thread.currentThread().interrupt();
-                PVPUtils.LOGGER.warn("[Music] request failed id={} operation={} durationMs={} error={}",
-                        id, operation, MusicDiagnostics.milliseconds(started), MusicDiagnostics.failure(error));
                 throw new java.util.concurrent.CompletionException(error);
             }
         }, IO);

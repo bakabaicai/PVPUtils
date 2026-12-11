@@ -1,7 +1,6 @@
 package com.pvp_utils.client.NeteaseMusic;
 
 import com.google.gson.JsonParser;
-import com.pvp_utils.PVPUtils;
 
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SSLParameters;
@@ -49,7 +48,6 @@ final class QqCoverFallback {
     static byte[] download(URI uri) throws IOException, InterruptedException {
         if (!supports(uri)) throw new IOException("Unsupported cover host");
         preferUntil = System.nanoTime() + TimeUnit.MINUTES.toNanos(5);
-        long started = System.nanoTime();
         IOException failure = null;
         List<InetAddress> resolved = resolve();
         for (InetAddress address : resolved.subList(0, Math.min(2, resolved.size()))) {
@@ -69,10 +67,7 @@ final class QqCoverFallback {
                             + "\r\nAccept: image/jpeg,image/png,image/*\r\nConnection: close\r\n\r\n";
                     tls.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
                     tls.getOutputStream().flush();
-                    byte[] bytes = response(new BufferedInputStream(tls.getInputStream()), started);
-                    PVPUtils.LOGGER.info("[Music] cover DNS fallback succeeded target={} durationMs={} bytes={}",
-                            MusicDiagnostics.target(uri.toString()), MusicDiagnostics.milliseconds(started), bytes.length);
-                    return bytes;
+                    return response(new BufferedInputStream(tls.getInputStream()));
                 }
             } catch (IOException error) {
                 if (failure == null) failure = error;
@@ -84,7 +79,6 @@ final class QqCoverFallback {
 
     private static synchronized List<InetAddress> resolve() throws IOException, InterruptedException {
         if (!addresses.isEmpty() && System.nanoTime() < expiresAt) return addresses;
-        long started = System.nanoTime();
         HttpRequest request = HttpRequest.newBuilder(URI.create("https://doh.pub/dns-query?name=" + HOST + "&type=A"))
                 .timeout(Duration.ofSeconds(3)).header("Accept", "application/dns-json").GET().build();
         HttpResponse<String> response = DNS.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -117,12 +111,10 @@ final class QqCoverFallback {
         if (resolved.isEmpty()) throw new IOException("No QQ DNS addresses");
         addresses = List.copyOf(resolved);
         expiresAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(Math.clamp(ttl, 1, 60));
-        PVPUtils.LOGGER.info("[Music] cover DNS resolved host={} addresses={} durationMs={}",
-                HOST, addresses.size(), MusicDiagnostics.milliseconds(started));
         return addresses;
     }
 
-    private static byte[] response(InputStream input, long started) throws IOException {
+    private static byte[] response(InputStream input) throws IOException {
         String[] fields = line(input).split(" ", 3);
         if (fields.length < 2 || !fields[0].startsWith("HTTP/1.") || !fields[1].equals("200")) {
             throw new IOException("QQ cover fallback HTTP rejected");
@@ -153,22 +145,21 @@ final class QqCoverFallback {
                 }
                 if (chunk == 0) break;
                 if (chunk < 0) throw new IOException("Invalid image chunk");
-                copy(input, output, chunk, started);
+                copy(input, output, chunk);
                 if (!line(input).isEmpty()) throw new IOException("Invalid image chunk end");
             }
         } else {
-            copy(input, output, length, started);
+            copy(input, output, length);
         }
         if (output.size() == 0) throw new IOException("Empty cover image");
         return output.toByteArray();
     }
 
-    private static void copy(InputStream input, ByteArrayOutputStream output, long length, long started) throws IOException {
+    private static void copy(InputStream input, ByteArrayOutputStream output, long length) throws IOException {
         if (length < -1 || length > MAX_BYTES - output.size()) throw new IOException("Cover image is too large");
         byte[] buffer = new byte[8192];
         long remaining = length;
         while (remaining != 0) {
-            if (MusicDiagnostics.milliseconds(started) > 8000) throw new IOException("QQ cover fallback timed out");
             int count = input.read(buffer, 0, remaining < 0 ? buffer.length : (int) Math.min(remaining, buffer.length));
             if (count < 0) {
                 if (remaining > 0) throw new EOFException("Incomplete cover image");

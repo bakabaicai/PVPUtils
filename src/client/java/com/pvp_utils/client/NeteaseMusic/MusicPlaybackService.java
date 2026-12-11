@@ -209,7 +209,6 @@ public final class MusicPlaybackService {
     }
 
     private void prepareSong(Song song, File file, String url, long revision, boolean automatic) throws Exception {
-        long started = System.nanoTime();
         StreamPlayer incoming = new StreamPlayer(STREAM_PLAYER_LOGGER, audioExecutor, eventExecutor);
         incoming.addStreamPlayerListener(new PlaybackListener(incoming));
         InputStream stream = null;
@@ -223,9 +222,6 @@ public final class MusicPlaybackService {
                 connection.setConnectTimeout(10_000);
                 connection.setReadTimeout(15_000);
                 InputStream network = connection.getInputStream();
-                PVPUtils.LOGGER.info("[Music] audio connected source={} id={} durationMs={} contentType={} bytes={}",
-                        song.source(), song.id(), MusicDiagnostics.milliseconds(started),
-                        connection.getContentType(), connection.getContentLengthLong());
                 try {
                     Path destination = cachePath(song);
                     buffer = new BufferedSong(network, destination, connection.getContentLengthLong(), bufferDownloads,
@@ -238,8 +234,6 @@ public final class MusicPlaybackService {
                 incoming.open(stream);
             }
             InputStream preparedStream = stream;
-            PVPUtils.LOGGER.info("[Music] audio prepared source={} id={} cached={} durationMs={}",
-                    song.source(), song.id(), file != null, MusicDiagnostics.milliseconds(started));
             BufferedSong preparedBuffer = buffer;
             executor.execute(() -> startPreparedSong(song, file, incoming, preparedStream, preparedBuffer, revision, automatic));
         } catch (Exception exception) {

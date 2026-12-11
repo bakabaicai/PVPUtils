@@ -1,6 +1,5 @@
 package com.pvp_utils.client.NeteaseMusic;
 
-import com.pvp_utils.PVPUtils;
 import top.fpsmaster.music.AudioQuality;
 import top.fpsmaster.music.QQMusicApi;
 import top.fpsmaster.music.SongUrl;
@@ -44,8 +43,6 @@ final class QqPlaybackResolver {
             } finally {
                 PENDING.remove(key, created);
             }
-        } else {
-            PVPUtils.LOGGER.info("[Music] QQ playback URL request joined id={}", track.getId());
         }
         try {
             return pending.get();
@@ -67,8 +64,6 @@ final class QqPlaybackResolver {
         } catch (IOException error) {
             firstFailure = error;
         }
-        PVPUtils.LOGGER.info("[Music] QQ playback URL falling back id={} quality=STANDARD reason={}",
-                track.getId(), firstFailure == null ? preferred.getReason() : MusicDiagnostics.failure(firstFailure));
         try {
             SongUrl standard = attempt(client, track, AudioQuality.STANDARD);
             if (standard.getAvailable() || preferred == null) return standard;
@@ -83,7 +78,6 @@ final class QqPlaybackResolver {
     private static SongUrl attempt(QQMusicApi client, Track track, AudioQuality quality)
             throws IOException, InterruptedException {
         if (Thread.currentThread().isInterrupted()) throw new InterruptedException("QQ playback URL cancelled");
-        long started = System.nanoTime();
         Future<SongUrl> pending;
         try {
             pending = IO.submit(() -> client.getSongUrl(track, quality));
@@ -93,16 +87,10 @@ final class QqPlaybackResolver {
         try {
             SongUrl result = pending.get(8, TimeUnit.SECONDS);
             if (result == null) throw new IOException("Empty QQ playback URL response");
-            PVPUtils.LOGGER.info("[Music] QQ playback URL attempt id={} quality={} durationMs={} available={} reason={}",
-                    track.getId(), quality, MusicDiagnostics.milliseconds(started), result.getAvailable(), result.getReason());
             return result;
         } catch (TimeoutException error) {
-            PVPUtils.LOGGER.warn("[Music] QQ playback URL timed out id={} quality={} durationMs={}",
-                    track.getId(), quality, MusicDiagnostics.milliseconds(started));
             throw new HttpTimeoutException("QQ playback URL timed out");
         } catch (ExecutionException error) {
-            PVPUtils.LOGGER.warn("[Music] QQ playback URL failed id={} quality={} durationMs={} error={}",
-                    track.getId(), quality, MusicDiagnostics.milliseconds(started), MusicDiagnostics.failure(error));
             if (error.getCause() instanceof InterruptedException interrupted) throw interrupted;
             if (error.getCause() instanceof Error fatal) throw fatal;
             throw new IOException("QQ playback URL request failed", error.getCause());

@@ -333,8 +333,6 @@ public final class NeteaseMusicApi {
     }
 
     public static byte[] getBytes(String url) throws IOException, InterruptedException {
-        long started = System.nanoTime();
-        String target = MusicDiagnostics.target(url);
         URI uri = URI.create(url.startsWith("//") ? "https:" + url : url);
         String host = uri.getHost();
         boolean qqImage = host != null && (host.equals("qq.com") || host.endsWith(".qq.com")
@@ -364,18 +362,12 @@ public final class NeteaseMusicApi {
                 pending.cancel(true);
                 throw error;
             }
-            PVPUtils.LOGGER.info("[Music] image HTTP target={} status={} durationMs={} bytes={} contentType={}",
-                    target, response.statusCode(), MusicDiagnostics.milliseconds(started), response.body().length,
-                    response.headers().firstValue("Content-Type").orElse("unknown"));
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IOException("HTTP " + response.statusCode());
             }
             return response.body();
         } catch (IOException error) {
-            PVPUtils.LOGGER.warn("[Music] image HTTP failed target={} durationMs={} error={}",
-                    target, MusicDiagnostics.milliseconds(started), MusicDiagnostics.failure(error));
             if (QqCoverFallback.supports(uri) && !useFallback) {
-                PVPUtils.LOGGER.info("[Music] cover switching to HTTPS DNS target={}", target);
                 return QqCoverFallback.download(uri);
             }
             throw error;

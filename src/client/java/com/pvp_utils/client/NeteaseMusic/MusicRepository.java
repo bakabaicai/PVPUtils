@@ -30,9 +30,9 @@ public final class MusicRepository {
     private static String qqPendingKey;
     private static QQMusicApi qqPendingClient;
     private static volatile long qqGeneration;
-    private static final MusicListCache<QQMusicApi, Playlist> QQ_RECOMMENDATIONS = new MusicListCache<>("qq-recommended", 300, 4);
-    private static final MusicListCache<QQMusicApi, Playlist> QQ_LIBRARY = new MusicListCache<>("qq-library", 300, 4);
-    private static final MusicListCache<QqPlaylistPage, Song> QQ_PLAYLIST_TRACKS = new MusicListCache<>("qq-playlist-tracks", 300, 64);
+    private static final MusicListCache<QQMusicApi, Playlist> QQ_RECOMMENDATIONS = new MusicListCache<>(300, 4);
+    private static final MusicListCache<QQMusicApi, Playlist> QQ_LIBRARY = new MusicListCache<>(300, 4);
+    private static final MusicListCache<QqPlaylistPage, Song> QQ_PLAYLIST_TRACKS = new MusicListCache<>(300, 64);
 
     private MusicRepository() {
     }
@@ -226,10 +226,7 @@ public final class MusicRepository {
             return NeteaseMusicApi.getSongFile(song.id());
         }
         try {
-            long started = System.nanoTime();
             SongUrl url = QqPlaybackResolver.resolve(qq, trackFromSong(song));
-            PVPUtils.LOGGER.info("[Music] QQ playback URL id={} durationMs={} available={} format={} reason={}",
-                    song.id(), MusicDiagnostics.milliseconds(started), url.getAvailable(), url.getFormat(), url.getReason());
             if (!url.getAvailable()) {
                 return new SongFile("", 0L, url.getReason());
             }

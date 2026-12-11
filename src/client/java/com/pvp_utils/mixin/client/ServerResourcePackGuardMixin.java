@@ -36,10 +36,10 @@ public abstract class ServerResourcePackGuardMixin {
 
     @Inject(method = "handleResourcePackPush", at = @At("HEAD"), cancellable = true)
     private void pvp_utils$confirmServerResourcePack(ClientboundResourcePackPushPacket packet, CallbackInfo ci) {
-        if (!Config.blockServerResourcePacks) return;
-        ci.cancel();
         Minecraft client = Minecraft.getInstance();
-        client.execute(() -> pvp_utils$enqueue(client, packet));
+        if (!client.isSameThread() || !Config.blockServerResourcePacks) return;
+        ci.cancel();
+        pvp_utils$enqueue(client, packet);
     }
 
     @Inject(method = "handleResourcePackPop", at = @At("HEAD"))
