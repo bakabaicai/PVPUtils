@@ -3,6 +3,7 @@ package com.pvp_utils.client.NeteaseMusic;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.pvp_utils.PVPUtils;
 import top.fpsmaster.music.MusicSource;
 import top.fpsmaster.music.Track;
 
@@ -16,6 +17,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 public final class QqMusicSearch {
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
@@ -52,21 +59,74 @@ public final class QqMusicSearch {
         JsonObject payload = new JsonObject();
         payload.add("comm", comm);
         payload.add("req_0", request);
-        HttpRequest httpRequest = HttpRequest.newBuilder(URI.create("https://u.y.qq.com/cgi-bin/musicu.fcg"))
-                .timeout(Duration.ofSeconds(15))
+        CompletableFuture<List<Track>> primary = attempt("u.y.qq.com", payload);
+        CompletableFuture<List<Track>> backup = null;
+        try {
+            try {
+                return primary.get(1500, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException | ExecutionException error) {
+                PVPUtils.LOGGER.info("[Music] QQ search using backup reason={}",
+                        error instanceof TimeoutException ? "slow-primary" : "failed-primary");
+            }
+            backup = attempt("u6.y.qq.com", payload);
+            CompletableFuture<List<Track>> firstSuccess = new CompletableFuture<>();
+            AtomicInteger remaining = new AtomicInteger(2);
+            for (CompletableFuture<List<Track>> attempt : List.of(primary, backup)) {
+                attempt.whenComplete((tracks, error) -> {
+                    if (error == null) firstSuccess.complete(tracks);
+                    else if (remaining.decrementAndGet() == 0) firstSuccess.completeExceptionally(error);
+                });
+            }
+            return firstSuccess.get(8, TimeUnit.SECONDS);
+        } catch (TimeoutException error) {
+            throw new java.net.http.HttpTimeoutException("QQ search timed out");
+        } catch (ExecutionException error) {
+            throw new IOException("QQ search failed", error.getCause());
+        } finally {
+            primary.cancel(true);
+            if (backup != null) backup.cancel(true);
+        }
+    }
+
+    private static CompletableFuture<List<Track>> attempt(String host, JsonObject payload) {
+        long started = System.nanoTime();
+        HttpRequest request = HttpRequest.newBuilder(URI.create("https://" + host + "/cgi-bin/musicu.fcg"))
+                .timeout(Duration.ofSeconds(8))
                 .header("Content-Type", "application/json")
                 .header("Referer", "https://y.qq.com/")
                 .header("User-Agent", "Mozilla/5.0")
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
                 .build();
-        HttpResponse<String> response = HTTP_CLIENT.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        CompletableFuture<HttpResponse<String>> network = HTTP_CLIENT.sendAsync(request,
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        CompletableFuture<List<Track>> parsed = network.thenApply(response -> {
+            PVPUtils.LOGGER.info("[Music] QQ search HTTP host={} status={} durationMs={}",
+                    host, response.statusCode(), MusicDiagnostics.milliseconds(started));
+            try {
+                return parse(response);
+            } catch (IOException | RuntimeException error) {
+                throw new CompletionException(error);
+            }
+        });
+        parsed.whenComplete((tracks, error) -> {
+            if (parsed.isCancelled()) network.cancel(true);
+            else if (error != null) PVPUtils.LOGGER.warn("[Music] QQ search failed host={} durationMs={} error={}",
+                    host, MusicDiagnostics.milliseconds(started), MusicDiagnostics.failure(error));
+        });
+        return parsed;
+    }
+
+    private static List<Track> parse(HttpResponse<String> response) throws IOException {
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("QQ search HTTP " + response.statusCode());
         }
         JsonObject root = JsonParser.parseString(response.body()).getAsJsonObject();
         JsonObject req = root.has("req_0") ? root.getAsJsonObject("req_0") : null;
         int code = req != null && req.has("code") ? req.get("code").getAsInt() : -1;
-        if (code != 0) throw new IOException("QQ search code=" + code);
+        if (code != 0) {
+            PVPUtils.LOGGER.warn("[Music] QQ search API rejected code={}", code);
+            throw new IOException("QQ search code=" + code);
+        }
         List<Track> result = new ArrayList<>();
         JsonObject data = req.has("data") ? req.getAsJsonObject("data") : null;
         JsonObject body = data != null && data.has("body") ? data.getAsJsonObject("body") : null;

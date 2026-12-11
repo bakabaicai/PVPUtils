@@ -7,6 +7,7 @@ import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.Connection;
+import net.minecraft.network.DisconnectionDetails;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPopPacket;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
 import net.minecraft.network.protocol.common.ServerboundResourcePackPacket;
@@ -44,11 +45,32 @@ public abstract class ServerResourcePackGuardMixin {
     @Inject(method = "handleResourcePackPop", at = @At("HEAD"))
     private void pvp_utils$removeServerResourcePack(ClientboundResourcePackPopPacket packet, CallbackInfo ci) {
         Minecraft client = Minecraft.getInstance();
-        client.execute(() -> pvp_utils$drop(client, packet));
+        if (client.isSameThread()) pvp_utils$drop(client, packet);
+    }
+
+    @Inject(method = "onDisconnect", at = @At("HEAD"))
+    private void pvp_utils$disconnect(DisconnectionDetails details, CallbackInfo ci) {
+        pvp_utils$clear();
+    }
+
+    @Unique
+    private void pvp_utils$clear() {
+        pvp_utils$packQueue.clear();
+        pvp_utils$activePack = null;
+        pvp_utils$packParent = null;
+        pvp_utils$packDialog = null;
+    }
+
+    @Unique
+    private boolean pvp_utils$connected() {
+        if (connection.isConnected()) return true;
+        pvp_utils$clear();
+        return false;
     }
 
     @Unique
     private void pvp_utils$drop(Minecraft client, ClientboundResourcePackPopPacket packet) {
+        if (!pvp_utils$connected()) return;
         if (packet.id().isPresent()) {
             UUID id = packet.id().get();
             pvp_utils$packQueue.removeIf(queued -> queued.id().equals(id));
@@ -73,6 +95,7 @@ public abstract class ServerResourcePackGuardMixin {
 
     @Unique
     private void pvp_utils$enqueue(Minecraft client, ClientboundResourcePackPushPacket packet) {
+        if (!pvp_utils$connected()) return;
         if (pvp_utils$activePack != null && pvp_utils$activePack.id().equals(packet.id())) return;
         for (ClientboundResourcePackPushPacket queued : pvp_utils$packQueue) {
             if (queued.id().equals(packet.id())) return;
@@ -88,6 +111,7 @@ public abstract class ServerResourcePackGuardMixin {
 
     @Unique
     private void pvp_utils$show(Minecraft client, ClientboundResourcePackPushPacket packet) {
+        if (!pvp_utils$connected()) return;
         List<String> details = new ArrayList<>();
         ServerData server = client.getCurrentServer();
         details.add((Config.isChinese ? "服务器：" : "Server: ") + (server == null ? "local" : server.ip));
@@ -110,6 +134,7 @@ public abstract class ServerResourcePackGuardMixin {
 
     @Unique
     private void pvp_utils$resolve(Minecraft client, ClientboundResourcePackPushPacket packet, boolean approved) {
+        if (!pvp_utils$connected()) return;
         if (pvp_utils$activePack != packet) return;
         pvp_utils$activePack = null;
         pvp_utils$packDialog = null;
@@ -154,6 +179,7 @@ public abstract class ServerResourcePackGuardMixin {
 
     @Unique
     private void pvp_utils$showNext(Minecraft client) {
+        if (!pvp_utils$connected()) return;
         ClientboundResourcePackPushPacket next = pvp_utils$packQueue.pollFirst();
         if (next == null) {
             pvp_utils$packParent = null;

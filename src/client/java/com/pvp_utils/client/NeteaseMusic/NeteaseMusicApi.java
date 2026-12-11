@@ -26,6 +26,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 public final class NeteaseMusicApi {
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
@@ -330,17 +333,53 @@ public final class NeteaseMusicApi {
     }
 
     public static byte[] getBytes(String url) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(30))
+        long started = System.nanoTime();
+        String target = MusicDiagnostics.target(url);
+        URI uri = URI.create(url.startsWith("//") ? "https:" + url : url);
+        String host = uri.getHost();
+        boolean qqImage = host != null && (host.equals("qq.com") || host.endsWith(".qq.com")
+                || host.equals("gtimg.cn") || host.endsWith(".gtimg.cn")
+                || host.equals("qlogo.cn") || host.endsWith(".qlogo.cn"));
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(10))
                 .GET()
-                .header("Accept", "*/*")
-                .header("User-Agent", "PVPUtils/1.0")
-                .build();
-        HttpResponse<byte[]> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
-        if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("HTTP " + response.statusCode());
+                .header("Accept", "image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5")
+                .header("User-Agent", "Mozilla/5.0");
+        if (qqImage) builder.header("Referer", "https://y.qq.com/");
+        boolean useFallback = QqCoverFallback.preferred(uri);
+        try {
+            if (useFallback) return QqCoverFallback.download(uri);
+            CompletableFuture<HttpResponse<byte[]>> pending = HTTP_CLIENT.sendAsync(
+                    builder.build(), HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response;
+            try {
+                response = pending.get(QqCoverFallback.supports(uri) ? 3 : 10, TimeUnit.SECONDS);
+            } catch (TimeoutException error) {
+                pending.cancel(true);
+                throw new java.net.http.HttpTimeoutException("Image request timed out");
+            } catch (ExecutionException error) {
+                if (error.getCause() instanceof IOException io) throw io;
+                throw new IOException("Image request failed", error.getCause());
+            } catch (InterruptedException error) {
+                pending.cancel(true);
+                throw error;
+            }
+            PVPUtils.LOGGER.info("[Music] image HTTP target={} status={} durationMs={} bytes={} contentType={}",
+                    target, response.statusCode(), MusicDiagnostics.milliseconds(started), response.body().length,
+                    response.headers().firstValue("Content-Type").orElse("unknown"));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IOException("HTTP " + response.statusCode());
+            }
+            return response.body();
+        } catch (IOException error) {
+            PVPUtils.LOGGER.warn("[Music] image HTTP failed target={} durationMs={} error={}",
+                    target, MusicDiagnostics.milliseconds(started), MusicDiagnostics.failure(error));
+            if (QqCoverFallback.supports(uri) && !useFallback) {
+                PVPUtils.LOGGER.info("[Music] cover switching to HTTPS DNS target={}", target);
+                return QqCoverFallback.download(uri);
+            }
+            throw error;
         }
-        return response.body();
     }
 
     private static LoginSession refreshSessionFromCookie(String cookie) {
