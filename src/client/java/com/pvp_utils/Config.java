@@ -6,6 +6,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.pvp_utils.client.gui.clickgui.theme.UiTheme;
+import top.fpsmaster.music.MusicSource;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import java.io.*;
@@ -70,6 +71,8 @@ public class Config {
     public static String encryptedChatKey = "";
     public static boolean encryptPublicChat = false;
     public static boolean encryptPrivateChat = false;
+    public static boolean publicChat = true;
+    public static boolean blockServerResourcePacks = true;
     public static boolean tacticalPing = false;
     public static int tacticalPingDoubleClickInterval = 300;
     public static boolean tacticalPingSound = true;
@@ -372,6 +375,7 @@ public class Config {
     public static float musicInfoHudScale = 1.0f;
     public static float neteaseMusicVolume = 1.0f;
     public static float neteaseMusicCrossfadeSeconds = 3.0f;
+    public static MusicSource musicSource = MusicSource.NETEASE;
     public static float betterScoreboardX = 0f;
     public static float betterScoreboardY = 0f;
     public static float betterScoreboardScale = 1.0f;
@@ -612,6 +616,7 @@ public class Config {
         normalizeComboEffects();
         normalizeDynamicIslandAppearance();
         normalizeDynamicIslandBlockCountState();
+        normalizeMusic();
         normalizeAppearance();
     }
 
@@ -659,6 +664,7 @@ public class Config {
         normalizeFakeFps();
         normalizeComboEffects();
         normalizeDynamicIslandAppearance();
+        normalizeMusic();
         normalizeAppearance();
         ensureConfigDirectory();
         try {
@@ -671,6 +677,10 @@ public class Config {
         } catch (IOException e) {
             e.printStackTrace();
         }
+    }
+
+    private static void normalizeMusic() {
+        if (musicSource == null) musicSource = MusicSource.NETEASE;
     }
 
     private static void normalizeAppearance() {
@@ -1093,8 +1103,9 @@ public class Config {
             new ModuleRule("SneakAnimationAdjustment", "noSneakAnimation", "noSneakAnimation", "sneakDropScale", "sneakAnimationSpeed"),
             new ModuleRule("AutoScreenshot", "autoScreenshot", "autoScreenshot"),
             new ModuleRule("AutoGG", "autoGG", "autoGG"),
-            new ModuleRule("ClientEncryptedChat", "encryptedChat", "", "encryptPublicChat", "encryptPrivateChat"),
+            new ModuleRule("ClientEncryptedChat", "encryptedChat", "", "encryptPublicChat", "encryptPrivateChat", "publicChat"),
             new ModuleRule("TacticalPing", "tacticalPing", "tacticalPing"),
+            new ModuleRule("ServerResourcePackGuard", "resourcePackGuard", "blockServerResourcePacks"),
             new ModuleRule("ServerAutoLogin", "serverAutoLogin", "serverAutoLogin", "serverAutoLoginRules", "serverAutoLoginMode"),
             new ModuleRule("FoodInfo", "foodInfo", "foodInfo"),
             new ModuleRule("LowHealthWarning", "lowHealthNotify", "lowHealthNotify"),

@@ -5,15 +5,19 @@ import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.Set;
 
@@ -166,6 +170,29 @@ public final class PluginPlayerBridge {
                 yield result(true, "OK");
             }
             case "interactTarget" -> interactTarget(client, hand(args));
+            case "attack" -> {
+                Entity target = level.getEntity(integer(args, 0, Integer.MIN_VALUE, Integer.MAX_VALUE));
+                if (target == null || target == player || !target.isAlive() || target.level() != level) {
+                    yield result(false, "INVALID_TARGET");
+                }
+                if (!player.isWithinAttackRange(target.getBoundingBox(), 0)) yield result(false, "OUT_OF_REACH");
+                client.gameMode.attack(player, target);
+                player.swing(InteractionHand.MAIN_HAND);
+                yield result(true, "OK");
+            }
+            case "place" -> {
+                BlockPos position = new BlockPos(integer(args, 0, -30_000_000, 30_000_000),
+                        integer(args, 1, -30_000_000, 30_000_000), integer(args, 2, -30_000_000, 30_000_000));
+                Direction face = Direction.from3DDataValue(integer(args, 3, 0, 5));
+                InteractionHand hand = args.length > 4 ? hand(new Object[]{args[4]}) : InteractionHand.MAIN_HAND;
+                if (!level.isInWorldBounds(position) || !level.hasChunkAt(position)) yield result(false, "INVALID_POSITION");
+                if (player.getEyePosition().distanceToSqr(Vec3.atCenterOf(position))
+                        > player.blockInteractionRange() * player.blockInteractionRange()) {
+                    yield result(false, "OUT_OF_REACH");
+                }
+                BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(position), face, position, false);
+                yield interaction(client.gameMode.useItemOn(player, hand, hit), hand);
+            }
             default -> throw new IllegalArgumentException("Unknown player operation: " + operation);
         };
     }

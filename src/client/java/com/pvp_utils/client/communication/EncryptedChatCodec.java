@@ -24,6 +24,7 @@ import java.util.zip.Inflater;
 public final class EncryptedChatCodec {
     public static final String TEXT_PREFIX = "~C";
     public static final String MARKER_PREFIX = "~P";
+    public static final String PUBLIC_PREFIX = "~G";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] SALT = "PVPUtils encrypted chat v1".getBytes(StandardCharsets.UTF_8);
     private static final String[] DIMENSIONS = {"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"};
@@ -45,6 +46,14 @@ public final class EncryptedChatCodec {
     }
 
     public static String encryptText(SecretKeySpec key, String text) throws GeneralSecurityException {
+        return encryptText(key, text, TEXT_PREFIX);
+    }
+
+    public static String encryptPublicText(SecretKeySpec key, String text) throws GeneralSecurityException {
+        return PUBLIC_PREFIX + encryptText(key, text, PUBLIC_PREFIX) + "~";
+    }
+
+    private static String encryptText(SecretKeySpec key, String text, String prefix) throws GeneralSecurityException {
         byte[] raw = text.getBytes(StandardCharsets.UTF_8);
         if (raw.length > 4096) throw new IllegalArgumentException("Message too long");
         byte[] compressed = compress(raw);
@@ -52,7 +61,7 @@ public final class EncryptedChatCodec {
         byte[] data = useCompression ? compressed : raw;
         ByteBuffer body = ByteBuffer.allocate(data.length + 1);
         body.put((byte) (useCompression ? 1 : 0)).put(data);
-        return encrypt(key, TEXT_PREFIX, body.array());
+        return encrypt(key, prefix, body.array());
     }
 
     public static String encryptMarker(SecretKeySpec key, BlockPos position, String dimension, boolean danger)
@@ -124,14 +133,14 @@ public final class EncryptedChatCodec {
         if (token == null || token.length() < 16 || token.length() > 256) return null;
         String prefix = null;
         String symbols = token;
-        if (token.startsWith(TEXT_PREFIX) || token.startsWith(MARKER_PREFIX)) {
+        if (token.startsWith(TEXT_PREFIX) || token.startsWith(MARKER_PREFIX) || token.startsWith(PUBLIC_PREFIX)) {
             if (!token.endsWith("~")) return null;
             prefix = token.substring(0, 2);
             symbols = token.substring(2, token.length() - 1);
         }
         byte[] packet = unpack(symbols);
         if (packet == null || packet.length < 29 || packet.length > MAX_PACKET_BYTES) return null;
-        String[] prefixes = prefix == null ? new String[]{TEXT_PREFIX, MARKER_PREFIX} : new String[]{prefix};
+        String[] prefixes = prefix == null ? new String[]{TEXT_PREFIX, MARKER_PREFIX, PUBLIC_PREFIX} : new String[]{prefix};
         for (int trim = 0; trim <= 1; trim++) {
             if (trim == 1 && packet[packet.length - 1] != 0) continue;
             byte[] candidate = trim == 0 ? packet : Arrays.copyOf(packet, packet.length - 1);
@@ -169,7 +178,7 @@ public final class EncryptedChatCodec {
     }
 
     private static Decoded parse(String prefix, byte[] plain) {
-        if (TEXT_PREFIX.equals(prefix)) {
+        if (TEXT_PREFIX.equals(prefix) || PUBLIC_PREFIX.equals(prefix)) {
             if (plain.length < 1 || (plain[0] & 254) != 0) return null;
             byte[] text = Arrays.copyOfRange(plain, 1, plain.length);
             if ((plain[0] & 1) != 0) text = inflate(text);

@@ -2,6 +2,7 @@ package com.pvp_utils.client.NeteaseMusic;
 
 import com.pvp_utils.Config;
 import com.pvp_utils.client.render.chroma.ChromaScreen;
+import top.fpsmaster.music.MusicSource;
 import io.github.humbleui.skija.Canvas;
 import io.github.humbleui.skija.Image;
 import io.github.humbleui.skija.Paint;
@@ -120,11 +121,11 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
     private void restoreLogin() {
         restoring = true;
         int serial = ++accountSerial;
-        CompletableFuture.supplyAsync(NeteaseMusicApi::restoreSession, IO).whenComplete((loggedIn, error) ->
+        CompletableFuture.supplyAsync(() -> MusicRepository.restoreSession(Config.musicSource), IO).whenComplete((loggedIn, error) ->
                 minecraft.execute(() -> {
                     if (!attached || closing || serial != accountSerial) return;
                     restoring = false;
-                    if (Boolean.TRUE.equals(loggedIn)) refreshLibrary();
+                    if (Boolean.TRUE.equals(loggedIn) || Config.musicSource == MusicSource.QQ) refreshLibrary();
                     else openLogin();
                 }));
     }
@@ -136,7 +137,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         openedAt = System.nanoTime();
         if (initialized) {
             if (restoring) restoreLogin();
-            else if (loginOpen && !NeteaseMusicApi.isLoggedIn()) {
+            else if (loginOpen && !MusicRepository.isLoggedIn()) {
                 qrBusy = false;
                 startQrLogin();
             } else if (reloadOnReturn) {
@@ -265,11 +266,11 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         bold(canvas, "PVPUtils", 12, 37, 11f, TEXT);
         text(canvas, "MUSIC", 12, 51, 5.5f, MUTED);
         nav(canvas, "home", tr("主页", "Home"), 66, page == Page.HOME, () -> showPage(Page.HOME));
-        nav(canvas, "music", tr("每日推荐", "Daily mix"), 88, page == Page.DAILY, this::loadDaily);
+        nav(canvas, "music", dailyLabel(), 88, page == Page.DAILY, this::loadDaily);
         nav(canvas, "settings", tr("设置", "Settings"), 110, page == Page.SETTINGS, () -> showPage(Page.SETTINGS));
         text(canvas, tr("资料库", "LIBRARY"), 12, 145, 6.5f, MUTED);
         float top = 160f;
-        float bottom = panelH - 43f;
+        float bottom = panelH - 76f;
         maxSidebarScroll = Math.max(0, library.size() * 22f - (bottom - top));
         int save = canvas.save();
         try {
@@ -279,7 +280,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
                 Playlist entry = library.get(i);
                 float y = top + i * 22f - sidebarScroll;
                 if (y + 22f < top || y > bottom) continue;
-                boolean active = page == Page.PLAYLIST && playlist != null && playlist.id() == entry.id();
+                boolean active = page == Page.PLAYLIST && playlist != null && playlist.key().equals(entry.key());
                 if (active || hit(5, y, sideW - 10f, 21)) rounded(canvas, 5, y, sideW - 10f, 21f, 3.5f, active ? 0xFF303137 : PANEL);
                 if (i == 0) icon(canvas, "heart", 12, y + 5f, 11, active ? TEXT : ACCENT);
                 else cover(canvas, NeteaseMusicCovers.skiaImage(entry.coverUrl()), 10, y + 2.5f, 16, 2, 255);
@@ -289,17 +290,53 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         } finally {
             canvas.restoreToCount(save);
         }
-        NeteaseMusicApi.LoginSession session = NeteaseMusicApi.currentSession();
+        float chipGap = 4f;
+        float chipW = (sideW - 16f - chipGap) * 0.5f;
+        sourceChip(canvas, 6f, panelH - 64f, chipW, tr("网易云", "NetEase"),
+                MusicRepository.source() == MusicSource.NETEASE,
+                () -> switchSource(MusicSource.NETEASE));
+        sourceChip(canvas, 6f + chipW + chipGap, panelH - 64f, chipW, tr("QQ音乐", "QQ Music"),
+                MusicRepository.source() == MusicSource.QQ,
+                () -> switchSource(MusicSource.QQ));
+        NeteaseMusicApi.LoginSession session = MusicRepository.currentSession();
         float userY = panelH - 31f;
         if (hit(6, userY - 4, sideW - 12, 29)) rounded(canvas, 6, userY - 4, sideW - 12, 29, 4, PANEL);
         cover(canvas, session == null ? null : NeteaseMusicCovers.skiaImage(session.avatarUrl()), 12, userY, 20, 10, 255);
-        String name = session == null ? tr("登录网易云音乐", "Sign in") : session.nickname().isBlank() ? "PVPUtils" : session.nickname();
+        String name = session == null ? tr("登录", "Sign in") + MusicRepository.sourceName() : session.nickname().isBlank() ? "PVPUtils" : session.nickname();
         text(canvas, fit(name, sideW - 49, 7.5f), 39, userY + 2, 7.5f, TEXT);
-        text(canvas, fit(session == null ? "NETEASE CLOUD MUSIC" : "UID " + session.uid(), sideW - 49, 5.5f), 39, userY + 12, 5.5f, MUTED);
+        text(canvas, fit(session == null ? (MusicRepository.source() == MusicSource.QQ ? "QQ MUSIC" : "NETEASE CLOUD MUSIC") : "UID " + session.uid(), sideW - 49, 5.5f), 39, userY + 12, 5.5f, MUTED);
         target(6, userY - 4, sideW - 12, 29, () -> {
-            if (NeteaseMusicApi.isLoggedIn()) accountOpen = true;
+            if (MusicRepository.isLoggedIn()) accountOpen = true;
             else openLogin();
         });
+    }
+
+    private void sourceChip(Canvas canvas, float x, float y, float w, String label, boolean selected, Runnable action) {
+        if (selected || hit(x, y, w, 16f)) rounded(canvas, x, y, w, 16f, 3.5f, selected ? ACCENT : PANEL);
+        String value = fit(label, w - 8f, 6.5f);
+        text(canvas, value, x + (w - width(value, 6.5f)) * 0.5f, y + 4.5f, 6.5f, selected ? TEXT : 0xFFC0C2C8);
+        target(x, y, w, 16f, action);
+    }
+
+    private void switchSource(MusicSource next) {
+        if (Config.musicSource == next) return;
+        closeLogin();
+        accountOpen = false;
+        accountSerial++;
+        Config.musicSource = next;
+        Config.save();
+        library.clear();
+        recommendations.clear();
+        songs.clear();
+        playlist = null;
+        heading = "";
+        status = "";
+        showPage(Page.HOME);
+        restoreLogin();
+    }
+
+    private String dailyLabel() {
+        return MusicRepository.source() == MusicSource.QQ ? tr("QQ 热歌榜", "QQ Top") : tr("每日推荐", "Daily mix");
     }
 
     private void nav(Canvas canvas, String glyph, String label, float y, boolean selected, Runnable action) {
@@ -394,7 +431,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
             button(canvas, textX + 82, 103, 65, 21, "shuffle", tr("随机播放", "Shuffle"), false, () -> playAll(true));
             top = coverSize + 49f;
         } else {
-            String title = page == Page.QUEUE ? tr("播放队列", "Play queue") : page == Page.DAILY ? tr("每日推荐", "Daily mix") : tr("搜索结果", "Search results");
+            String title = page == Page.QUEUE ? tr("播放队列", "Play queue") : page == Page.DAILY ? dailyLabel() : tr("搜索结果", "Search results");
             bold(canvas, title, x, 20, 17, TEXT);
             text(canvas, page == Page.SEARCH ? "“" + fit(heading, panelW - x - 35, 8) + "”" : tr("让喜欢的音乐继续播放", "Keep your music playing"), x, 48, 8, MUTED);
             button(canvas, x, 69, 72, 21, "play", tr("播放全部", "Play all"), true, () -> playAll(false));
@@ -432,7 +469,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
                 float y = top + i * 32f - scroll;
                 if (y + 30 < top || y > bottom) continue;
                 int queueIndex = page == Page.QUEUE ? queueIndexAt(visible, i) : -1;
-                boolean selected = playing != null && playing.id() == song.id()
+                boolean selected = playing != null && playing.key().equals(song.key())
                         && (page != Page.QUEUE || queueIndex == player.currentIndex());
                 boolean hovered = hit(x, y, w, 30);
                 rounded(canvas, x, y, w, 30, 3, selected ? 0xE6D60017 : hovered ? PANEL : i % 2 == 0 ? 0xFF191B20 : 0xFF141519);
@@ -473,7 +510,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
                 cover(canvas, NeteaseMusicCovers.skiaImage(song.image()), x, y, size, 4, 255);
                 Song playing = player.currentSong();
                 int queueIndex = page == Page.QUEUE ? queueIndexAt(visible, i) : -1;
-                boolean selected = playing != null && playing.id() == song.id()
+                boolean selected = playing != null && playing.key().equals(song.key())
                         && (page != Page.QUEUE || queueIndex == player.currentIndex());
                 text(canvas, fit(song.name(), cell, 7.5f), x, y + size + 5, 7.5f, selected ? ACCENT : TEXT);
                 text(canvas, fit(song.displayArtist(), cell, 6.5f), x, y + size + 17, 6.5f, MUTED);
@@ -581,7 +618,9 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         rounded(canvas, x, y, w, h, 6, SIDEBAR);
         if (!restoring) iconButton(canvas, "close", x + w - 27, y + 8, 18, this::closeLogin);
         bold(canvas, "PVPUtils Music", x + 22, y + 20, 15, TEXT);
-        text(canvas, tr("打开网易云音乐 App，扫码登录", "Scan with the NetEase Cloud Music app"), x + 22, y + 47, 8, MUTED);
+        text(canvas, MusicRepository.source() == MusicSource.QQ
+                ? tr("打开 QQ 音乐 App，扫码登录", "Scan with the QQ Music app")
+                : tr("打开网易云音乐 App，扫码登录", "Scan with the NetEase Cloud Music app"), x + 22, y + 47, 8, MUTED);
         float qrSize = Math.min(156, h - 132);
         float qrX = x + (w - qrSize) * 0.5f;
         float qrY = y + 73;
@@ -605,11 +644,11 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         float x = (panelW - w) * 0.5f;
         float y = (panelH - h) * 0.5f;
         rounded(canvas, x, y, w, h, 6, SIDEBAR);
-        NeteaseMusicApi.LoginSession session = NeteaseMusicApi.currentSession();
+        NeteaseMusicApi.LoginSession session = MusicRepository.currentSession();
         cover(canvas, session == null ? null : NeteaseMusicCovers.skiaImage(session.avatarUrl()), x + 18, y + 20, 40, 20, 255);
         bold(canvas, fit(session == null ? "PVPUtils" : session.nickname(), 151, 11), x + 69, y + 26, 11, TEXT);
         text(canvas, session == null ? "" : "UID " + session.uid(), x + 69, y + 44, 7, MUTED);
-        text(canvas, tr("网易云音乐账号", "NetEase Cloud Music account"), x + 18, y + 78, 8, MUTED);
+        text(canvas, MusicRepository.sourceName() + tr("账号", " account"), x + 18, y + 78, 8, MUTED);
         button(canvas, x + 18, y + 113, w - 36, 23, "logout", tr("退出登录", "Sign out"), true, this::logout);
         iconButton(canvas, "close", x + w - 26, y + 7, 18, () -> accountOpen = false);
     }
@@ -658,7 +697,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
             notify(tr("已添加到播放队列", "Added to queue"));
         }));
         contextItems.add(new MenuItem("music", tr("复制歌曲 ID", "Copy song ID"), () -> {
-            minecraft.keyboardHandler.setClipboard(Long.toString(song.id()));
+            minecraft.keyboardHandler.setClipboard(song.mid() == null || song.mid().isBlank() ? Long.toString(song.id()) : song.mid());
             notify(tr("已复制歌曲 ID", "Song ID copied"));
         }));
         if (page == Page.QUEUE) contextItems.add(new MenuItem("close", tr("从队列移除", "Remove from queue"), () -> {
@@ -871,7 +910,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         closedAt = System.nanoTime();
         qrSerial++;
         requestSerial++;
-        NeteaseMusicApi.cancelPendingLogin();
+        MusicRepository.cancelPendingLogin(Config.musicSource);
     }
 
     @Override
@@ -886,7 +925,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         accountSerial++;
         targets.clear();
         contextItems.clear();
-        NeteaseMusicApi.cancelPendingLogin();
+        MusicRepository.cancelPendingLogin(Config.musicSource);
         super.removed();
     }
 
@@ -912,13 +951,13 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
     }
 
     private void refreshLibrary() {
-        if (!NeteaseMusicApi.isLoggedIn()) {
+        if (!MusicRepository.isLoggedIn() && MusicRepository.source() != MusicSource.QQ) {
             openLogin();
             return;
         }
         int serial = ++accountSerial;
         if (page == Page.HOME) loading = true;
-        async(NeteaseMusicApi::getRecommendedPlaylists).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(MusicRepository::getRecommendedPlaylists).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!attached || closing || serial != accountSerial) return;
             if (page == Page.HOME) loading = false;
             if (error != null) {
@@ -929,7 +968,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
             recommendations.clear();
             recommendations.addAll(result);
         }));
-        async(NeteaseMusicApi::getUserPlaylists).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(MusicRepository::getUserPlaylists).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!attached || closing || serial != accountSerial) return;
             if (error != null) {
                 notify(message(error));
@@ -948,7 +987,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         songs.clear();
         loading = true;
         int serial = requestSerial;
-        async(() -> NeteaseMusicApi.search(query, 30, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> MusicRepository.search(query, 30, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loading = false;
             if (error != null) {
@@ -961,7 +1000,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
     }
 
     private void loadDaily() {
-        if (!NeteaseMusicApi.isLoggedIn()) {
+        if (!MusicRepository.isLoggedIn() && MusicRepository.source() != MusicSource.QQ) {
             openLogin();
             return;
         }
@@ -969,7 +1008,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         songs.clear();
         loading = true;
         int serial = requestSerial;
-        async(NeteaseMusicApi::getDailyRecommendSongs).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(MusicRepository::getDailyRecommendSongs).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loading = false;
             if (error != null) status = message(error);
@@ -983,7 +1022,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         songs.clear();
         loading = true;
         int serial = requestSerial;
-        async(() -> NeteaseMusicApi.getPlaylistDetail(entry.id(), 80, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> MusicRepository.getPlaylistDetail(entry, 80, 0)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loading = false;
             if (error != null) {
@@ -1005,8 +1044,8 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         Playlist source = playlist;
         String query = heading;
         boolean playlistPage = page == Page.PLAYLIST;
-        async(() -> playlistPage ? NeteaseMusicApi.getPlaylistDetail(source.id(), limit, offset)
-                : NeteaseMusicApi.search(query, limit, offset)).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> playlistPage ? MusicRepository.getPlaylistDetail(source, limit, offset)
+                : MusicRepository.search(query, limit, offset)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!currentRequest(serial)) return;
             loadingMore = false;
             if (error != null) {
@@ -1034,18 +1073,18 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         loginOpen = false;
         qrSerial++;
         qrBusy = false;
-        NeteaseMusicApi.cancelPendingLogin();
+        MusicRepository.cancelPendingLogin(Config.musicSource);
     }
 
     private void startQrLogin() {
-        if (NeteaseMusicApi.isLoggedIn() || restoring) return;
-        NeteaseMusicApi.cancelPendingLogin();
+        if (MusicRepository.isLoggedIn() || restoring) return;
+        MusicRepository.cancelPendingLogin(Config.musicSource);
         int serial = ++qrSerial;
         qr = null;
         qrBusy = true;
         qrCode = 0;
         qrStatus = tr("正在生成二维码", "Creating QR code");
-        async(NeteaseMusicApi::createQrLogin).whenComplete((result, error) -> minecraft.execute(() -> {
+        async(() -> MusicRepository.createQrLogin(Config.musicSource)).whenComplete((result, error) -> minecraft.execute(() -> {
             if (!attached || closing || serial != qrSerial) return;
             if (error != null) {
                 qrBusy = false;
@@ -1063,7 +1102,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         CompletableFuture.supplyAsync(() -> {
             if (!attached || serial != qrSerial) return null;
             try {
-                return NeteaseMusicApi.checkQrLogin(key);
+                return MusicRepository.checkQrLogin(Config.musicSource, key);
             } catch (Exception error) {
                 throw new java.util.concurrent.CompletionException(error);
             }
@@ -1095,7 +1134,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         closeLogin();
         accountOpen = false;
         accountSerial++;
-        NeteaseMusicApi.logout();
+        MusicRepository.logout(Config.musicSource);
         library.clear();
         recommendations.clear();
         songs.clear();
@@ -1109,7 +1148,7 @@ public final class NeteaseMusicScreen extends Screen implements ChromaScreen {
         Song selected = visible.get(index);
         Song current = player.currentSong();
         int queueIndex = page == Page.QUEUE ? queueIndexAt(visible, index) : -1;
-        if (current != null && current.id() == selected.id()
+        if (current != null && current.key().equals(selected.key())
                 && (page != Page.QUEUE || queueIndex == player.currentIndex())) {
             player.toggle();
             return;

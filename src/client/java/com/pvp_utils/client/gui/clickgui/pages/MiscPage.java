@@ -101,9 +101,18 @@ public class MiscPage extends BasePage {
                 .addSub(UiText.t("加密普通聊天内容", "Encrypt Public Chat"), "",
                         new SettingToggle(() -> Config.encryptPublicChat, value -> { Config.encryptPublicChat = value; Config.save(); }))
                 .addSub(UiText.t("加密私聊聊天内容", "Encrypt Private Chat"), "",
-                        new SettingToggle(() -> Config.encryptPrivateChat, value -> { Config.encryptPrivateChat = value; Config.save(); }));
+                        new SettingToggle(() -> Config.encryptPrivateChat, value -> { Config.encryptPrivateChat = value; Config.save(); }))
+                .addSub(UiText.t("公共加密聊天", "Public Encrypted Chat"), UiText.t("使用 /pc 发送，所有 PVPUtils 用户可见", "Send with /pc; visible to every PVPUtils user"),
+                        new SettingToggle(() -> Config.publicChat, value -> { Config.publicChat = value; Config.save(); }));
         encryptedChat.setBindingId(getClass().getName() + ".encrypted_chat");
         modules.add(encryptedChat);
+
+        SettingModule resourcePackGuard = new SettingModule(UiText.t("服务器资源包防护", "Server Resource Pack Guard"),
+                UiText.t("服务器推送资源包时强制弹窗确认，避免自动加载恶意字体",
+                        "Always prompt before loading server resource packs to avoid malicious fonts"),
+                new SettingToggle(() -> Config.blockServerResourcePacks, value -> { Config.blockServerResourcePacks = value; Config.save(); }));
+        resourcePackGuard.setBindingId(getClass().getName() + ".resource_pack_guard");
+        modules.add(resourcePackGuard);
     }
 
     @Override public String getTitle() { return UiText.t("其他设置", "Misc Settings"); }
