@@ -177,8 +177,16 @@ public final class MicrosoftAuth {
 
     private static void open(String url) {
         try {
+            if (System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")) {
+                new ProcessBuilder("rundll32.exe", "url.dll,FileProtocolHandler", url).start();
+                return;
+            }
             if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(URI.create(url));
         } catch (Exception ignored) {
+            try {
+                if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(URI.create(url));
+            } catch (Exception ignoredAgain) {
+            }
         }
     }
 

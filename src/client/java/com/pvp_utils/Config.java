@@ -111,6 +111,7 @@ public class Config {
     public static boolean damageNumbers = false;
     public static boolean attackReachDisplay = false;
     public static boolean arraylist = false;
+    public static boolean targetEsp = false;
     public static boolean targetHud = false;
     public static boolean targetHudTracking = false;
     public static boolean diggingStatus = false;
@@ -349,6 +350,10 @@ public class Config {
     public static int customBlockOutlineFillGreen = 255;
     public static int customBlockOutlineFillBlue = 255;
     public static int customBlockOutlineFillAlpha = 64;
+    public static int targetEspRed = 255;
+    public static int targetEspGreen = 255;
+    public static int targetEspBlue = 255;
+    public static int targetEspAlpha = 255;
     public static float blockCountDisplayX = 0f;
     public static float blockCountDisplayY = 0f;
     public static float blockCountDisplayScale = 1.0f;
@@ -1159,6 +1164,7 @@ public class Config {
             new ModuleRule("WorldTransition", "worldTransition", "worldTransition"),
             new ModuleRule("SmoothHotbarScrolling", "smoothHotbar", "smoothHotbarScrolling", "hotbarRollover"),
             new ModuleRule("MainUI", "mainUI", "useMainUI", "mainUIBackgroundImage", "mainUIGlslShader"),
+            new ModuleRule("TargetESP", "targetEsp", "targetEsp", "targetEspRed", "targetEspGreen", "targetEspBlue", "targetEspAlpha"),
             new ModuleRule("TargetHUD", "targetHud", "targetHud"),
             new ModuleRule("NameTags", "nameTag", "nameTag", "nameTagShowSelf"),
             new ModuleRule("DynamicMotionBlur", "dynamicMotionBlur", "dynamicMotionBlur", "motionBlurAlgorithm"),

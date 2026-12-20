@@ -5,6 +5,7 @@ import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.pvp_utils.client.modules.impl.Tool.FireballLandingPredictor;
 import com.pvp_utils.client.modules.impl.Tool.ProjectileTrajectoryPredictor;
 import com.pvp_utils.client.render.world.CustomBlockOutlineRenderer;
+import com.pvp_utils.client.render.world.TargetEspRenderer;
 import com.pvp_utils.client.render.chroma.world.ChromaWorld;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -27,6 +28,7 @@ public class ChromaWorldMixin {
             FireballLandingPredictor.render();
             ProjectileTrajectoryPredictor.render(deltaTracker.getGameTimeDeltaPartialTick(false));
             CustomBlockOutlineRenderer.render();
+            TargetEspRenderer.render(deltaTracker.getGameTimeDeltaPartialTick(false));
             ChromaWorld.renderRegistered(deltaTracker.getGameTimeDeltaPartialTick(false));
         }
     }

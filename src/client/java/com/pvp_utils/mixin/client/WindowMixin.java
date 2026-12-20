@@ -27,6 +27,14 @@ public abstract class WindowMixin {
         GLFW.glfwGetError(null);
         GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, 3);
         GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, 3);
+        window = original.call(width, height, title, monitor, share);
+        if (window != 0L) {
+            return window;
+        }
+
+        GLFW.glfwGetError(null);
+        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MAJOR, 3);
+        GLFW.glfwWindowHint(GLFW.GLFW_CONTEXT_VERSION_MINOR, 2);
         return original.call(width, height, title, monitor, share);
     }
 }

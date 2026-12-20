@@ -8,6 +8,7 @@ import com.pvp_utils.client.modules.impl.Render.ArmorTransparency.ArmorTranspare
 import com.pvp_utils.client.modules.impl.Render.DamageNumberRenderer;
 import com.pvp_utils.client.modules.impl.Render.TargetHudRenderer;
 import com.pvp_utils.client.modules.impl.Render.TpsHudRenderer;
+import com.pvp_utils.client.render.world.TargetEspRenderer;
 import com.pvp_utils.Config;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -187,6 +188,7 @@ public class ClientPacketListenerMixin {
                 client.execute(() -> {
                     HitMarkerRenderer.getInstance().onHit(isRanged, finalColor);
                     TargetHudRenderer.getInstance().onHit(livingTarget);
+                    TargetEspRenderer.onAttack(livingTarget);
                 });
             }
         }

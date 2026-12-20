@@ -323,6 +323,10 @@ public class RenderPage extends BasePage {
 
         modules.add(ModuleBindingIds.preserve(RenderPage.class, 30, new SettingModule(UiText.t("目标信息显示", "Target Information"), UiText.t("显示目标名称与生命值", "Show the target name and health"),
                 new SettingToggle(() -> Config.targetHud, v -> { Config.targetHud = v; Config.save(); }))
+                .addSub(UiText.t("目标 ESP", "Target ESP"), UiText.t("在攻击目标头顶显示光环", "Render a halo above the attacked target"),
+                        new SettingToggle(() -> Config.targetEsp, v -> { Config.targetEsp = v; Config.save(); }))
+                .addSub(UiText.t("光环颜色", "Halo Color"), "",
+                        new SettingColorPreview(RenderPage::targetEspArgb, RenderPage::setTargetEspArgb, true, Config::save))
                 .addSub(UiText.t("追踪目标", "Track Target"), UiText.t("命中后跟随目标位置，墙体遮挡时隐藏", "Follow the hit target and hide when blocked by terrain"),
                         new SettingToggle(() -> Config.targetHudTracking, v -> { Config.targetHudTracking = v; Config.save(); }))
                 .addSub(UiText.t("攻击距离", "Attack Reach"), UiText.t("命中时显示目标距离", "Show target distance on hit"),
@@ -539,6 +543,20 @@ public class RenderPage extends BasePage {
 
     private static int clampPercent(Double value) {
         return Math.max(0, Math.min(100, value.intValue()));
+    }
+
+    private static int targetEspArgb() {
+        return ((Config.targetEspAlpha & 0xFF) << 24)
+                | ((Config.targetEspRed & 0xFF) << 16)
+                | ((Config.targetEspGreen & 0xFF) << 8)
+                | (Config.targetEspBlue & 0xFF);
+    }
+
+    private static void setTargetEspArgb(int color) {
+        Config.targetEspAlpha = color >>> 24;
+        Config.targetEspRed = (color >>> 16) & 0xFF;
+        Config.targetEspGreen = (color >>> 8) & 0xFF;
+        Config.targetEspBlue = color & 0xFF;
     }
 
     private static int customBlockOutlineArgb() {
