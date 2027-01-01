@@ -19,7 +19,9 @@ import com.pvp_utils.client.render.chroma.effects.ChromaShadow;
 import io.github.humbleui.skija.Canvas;
 import io.github.humbleui.skija.Image;
 import io.github.humbleui.skija.Paint;
+import io.github.humbleui.skija.Path;
 import io.github.humbleui.skija.SamplingMode;
+import io.github.humbleui.skija.Surface;
 import io.github.humbleui.types.RRect;
 import io.github.humbleui.types.Rect;
 import net.minecraft.client.Minecraft;
@@ -65,6 +67,8 @@ public final class DynamicIslandRenderer implements AutoCloseable {
     private static final String ICON_SWORDS = "\uF889";
     private static final String ICON_PERSON = "\uE7FD";
     private static final String ICON_GLOBE = "\uE894";
+    private static final int SHADOW_COLOR = 0xA0000000;
+    private static final int SHADOW_MAX_RASTER_SCALE = 4;
     private final IslandTextCache textCache = new IslandTextCache();
     private final float[] musicLevels = new float[7];
     private DisplayFrame displayed;
@@ -92,6 +96,11 @@ public final class DynamicIslandRenderer implements AutoCloseable {
     private float lyricProgress = 1f;
     private ChromaSeparation.Geometry geometry;
     private GeometryKey geometryKey;
+    private Image shadowImage;
+    private Paint shadowPaint;
+    private Path shadowSourcePath;
+    private float shadowStrength = -1f;
+    private int shadowRasterScale = -1;
 
     public static DynamicIslandRenderer getInstance() { return INSTANCE; }
     public float getEditWidth() { return renderedWidth * getScale(); }
@@ -151,14 +160,16 @@ public final class DynamicIslandRenderer implements AutoCloseable {
         float x = getRenderX(client.getWindow().getGuiScaledWidth()) + leftExtension * scale;
         float y = getRenderY(client.getWindow().getGuiScaledHeight());
         GeometryKey next = new GeometryKey(x, y, animatedWidth * scale, animatedHeight * scale, radius * scale, leftSeparation, separation, scale);
-        if (!next.equals(geometryKey)) {
+        boolean geometryChanged = !next.equals(geometryKey);
+        if (geometryChanged) {
             if (geometry != null) geometry.close();
             geometry = ChromaSeparation.create(x, y, next.width, next.height, next.radius,
                     SATELLITE_RADIUS * scale, SATELLITE_GAP * scale, leftSeparation, separation, true);
             geometryKey = next;
         }
         Rect bounds = geometry.bounds();
-        if (Config.dynamicIslandShadow) ChromaShadow.drawPath(canvas, geometry.path(), Config.dynamicIslandShadowStrength, 0xA0000000);
+        if (Config.dynamicIslandShadow) drawShadow(canvas, geometry, geometryChanged);
+        else clearShadow();
         if (Config.dynamicIslandBackground == Config.DynamicIslandBackground.BLUR) {
             ChromaGraphics.drawBlurredBackdrop(canvas, geometry.path(), bounds.getLeft(), bounds.getTop(),
                     bounds.getWidth(), bounds.getHeight(), Math.clamp(Config.skiaBlurStrength, 0f, 5f) * 10.5f);
@@ -628,9 +639,79 @@ public final class DynamicIslandRenderer implements AutoCloseable {
         return Math.min(requested, available / (MUSIC_MIN_WIDTH + extension));
     }
 
+    private void drawShadow(Canvas canvas, ChromaSeparation.Geometry geometry, boolean geometryChanged) {
+        float strength = Float.isFinite(Config.dynamicIslandShadowStrength)
+                ? Math.clamp(Config.dynamicIslandShadowStrength, 0f, 1f) : 0f;
+        Path path = geometry.path();
+        if (strength <= 0f || path == null || path.isEmpty()) {
+            clearShadow();
+            return;
+        }
+        if (geometryChanged) {
+            clearShadow();
+            ChromaShadow.drawPath(canvas, path, strength, SHADOW_COLOR);
+            return;
+        }
+        float[] matrix = canvas.getLocalToDeviceAsMatrix33().getMat();
+        double densityValue = Math.max(Math.hypot(matrix[0], matrix[3]), Math.hypot(matrix[1], matrix[4]));
+        int density = Math.clamp((int) Math.ceil(densityValue), 1, SHADOW_MAX_RASTER_SCALE);
+        if (shadowImage == null || shadowSourcePath != path
+                || shadowStrength != strength || shadowRasterScale != density) {
+            prepareShadow(path, geometry.bounds(), strength, density);
+        }
+        if (shadowImage == null) return;
+        Rect bounds = geometry.bounds();
+        float padding = shadowPadding(strength);
+        if (shadowPaint == null) shadowPaint = new Paint().setAntiAlias(true);
+        canvas.drawImageRect(shadowImage, Rect.makeWH(shadowImage.getWidth(), shadowImage.getHeight()),
+                Rect.makeXYWH(bounds.getLeft() - padding, bounds.getTop() - padding,
+                        shadowImage.getWidth() / (float) density,
+                        shadowImage.getHeight() / (float) density),
+                SamplingMode.LINEAR, shadowPaint, true);
+    }
+
+    private void prepareShadow(Path path, Rect bounds, float strength, int density) {
+        float padding = shadowPadding(strength);
+        int pixelWidth = Math.max(1, (int) Math.ceil((bounds.getWidth() + padding * 2f) * density));
+        int pixelHeight = Math.max(1, (int) Math.ceil((bounds.getHeight() + padding * 2f) * density));
+        Image generated;
+        try (Surface surface = Surface.makeRasterN32Premul(pixelWidth, pixelHeight)) {
+            Canvas raster = surface.getCanvas();
+            raster.clear(0);
+            raster.scale(density, density);
+            raster.translate(padding - bounds.getLeft(), padding - bounds.getTop());
+            ChromaShadow.drawPath(raster, path, strength, SHADOW_COLOR);
+            generated = surface.makeImageSnapshot();
+        }
+        if (shadowImage != null) shadowImage.close();
+        shadowImage = generated;
+        shadowSourcePath = path;
+        shadowStrength = strength;
+        shadowRasterScale = density;
+    }
+
+    private void clearShadow() {
+        if (shadowImage != null) {
+            shadowImage.close();
+            shadowImage = null;
+        }
+        if (shadowPaint != null) {
+            shadowPaint.close();
+            shadowPaint = null;
+        }
+        shadowSourcePath = null;
+        shadowStrength = -1f;
+        shadowRasterScale = -1;
+    }
+
+    private float shadowPadding(float strength) {
+        return 14f + 20f * strength;
+    }
+
     @Override
     public void close() {
         textCache.close();
+        clearShadow();
         if (geometry != null) geometry.close();
         geometry = null;
         geometryKey = null;
