@@ -160,14 +160,15 @@ public final class DynamicIslandRenderer implements AutoCloseable {
         float x = getRenderX(client.getWindow().getGuiScaledWidth()) + leftExtension * scale;
         float y = getRenderY(client.getWindow().getGuiScaledHeight());
         GeometryKey next = new GeometryKey(x, y, animatedWidth * scale, animatedHeight * scale, radius * scale, leftSeparation, separation, scale);
-        if (!next.equals(geometryKey)) {
+        boolean geometryChanged = !next.equals(geometryKey);
+        if (geometryChanged) {
             if (geometry != null) geometry.close();
             geometry = ChromaSeparation.create(x, y, next.width, next.height, next.radius,
                     SATELLITE_RADIUS * scale, SATELLITE_GAP * scale, leftSeparation, separation, true);
             geometryKey = next;
         }
         Rect bounds = geometry.bounds();
-        if (Config.dynamicIslandShadow) drawCachedShadow(canvas, geometry);
+        if (Config.dynamicIslandShadow) drawShadow(canvas, geometry, geometryChanged);
         else clearShadow();
         if (Config.dynamicIslandBackground == Config.DynamicIslandBackground.BLUR) {
             ChromaGraphics.drawBlurredBackdrop(canvas, geometry.path(), bounds.getLeft(), bounds.getTop(),
@@ -638,12 +639,17 @@ public final class DynamicIslandRenderer implements AutoCloseable {
         return Math.min(requested, available / (MUSIC_MIN_WIDTH + extension));
     }
 
-    private void drawCachedShadow(Canvas canvas, ChromaSeparation.Geometry geometry) {
+    private void drawShadow(Canvas canvas, ChromaSeparation.Geometry geometry, boolean geometryChanged) {
         float strength = Float.isFinite(Config.dynamicIslandShadowStrength)
                 ? Math.clamp(Config.dynamicIslandShadowStrength, 0f, 1f) : 0f;
         Path path = geometry.path();
         if (strength <= 0f || path == null || path.isEmpty()) {
             clearShadow();
+            return;
+        }
+        if (geometryChanged) {
+            clearShadow();
+            ChromaShadow.drawPath(canvas, path, strength, SHADOW_COLOR);
             return;
         }
         float[] matrix = canvas.getLocalToDeviceAsMatrix33().getMat();
